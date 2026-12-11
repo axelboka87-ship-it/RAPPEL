@@ -1,0 +1,6 @@
+{
+  "name": "Rappel",
+  "description": "Application personnelle et minimaliste de tâches et rappels hors ligne avec notifications automatiques.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

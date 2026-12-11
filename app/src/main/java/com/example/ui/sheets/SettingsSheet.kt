@@ -1,0 +1,1542 @@
+package com.example.ui.sheets
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AlarmOn
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+import com.example.BuildConfig
+import com.example.data.local.RappelPreferences
+import com.example.notifications.NotificationSound
+import com.example.notifications.SoundPreviewPlayer
+import com.example.ui.RappelUiState
+import com.example.ui.components.AppBackground
+import com.example.ui.components.BlurIntensity
+import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.theme.rappelColors
+import com.example.update.AppUpdateStatus
+
+private enum class SettingsSection(val title: String) {
+    ROOT("Paramètres"),
+    PROFILE("Votre prénom ou pseudo"),
+    AMBIANCE_SOUND("Ambiance & Son"),
+    RELANCES("Relances & Horaires"),
+    SHARE_CONTACT("Partager & Contacter"),
+    UPDATE("Mise à jour en ligne")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    state: RappelUiState,
+    onDismiss: () -> Unit,
+    onSelectBackground: (AppBackground) -> Unit,
+    onSelectBlurIntensity: (BlurIntensity) -> Unit,
+    onSelectNotificationSound: (NotificationSound) -> Unit,
+    onSetRelanceInterval: (Int) -> Unit,
+    onSetMaxRelanceCount: (Int) -> Unit,
+    onSetDefaultAutoRelance: (Boolean) -> Unit,
+    onSetMorningHour: (Int) -> Unit,
+    onSetGentleNotifications: (Boolean) -> Unit,
+    onSetUserName: (String) -> Unit,
+    onReplayTutorial: () -> Unit,
+    onShareApp: () -> Unit,
+    onContactWhatsApp: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+    onOpenFullScreenAlarmSettings: () -> Unit,
+    onCheckForUpdates: (String) -> Unit,
+    onOpenUpdateDownload: (String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val colors = rappelColors
+    val previewPlayer = remember { SoundPreviewPlayer() }
+    var playingSoundId by remember { mutableStateOf<String?>(null) }
+    var section by remember { mutableStateOf(SettingsSection.ROOT) }
+
+    DisposableEffect(Unit) {
+        onDispose { previewPlayer.stop() }
+    }
+
+    BackHandler(enabled = section != SettingsSection.ROOT) {
+        previewPlayer.stop()
+        playingSoundId = null
+        section = if (section == SettingsSection.UPDATE) {
+            SettingsSection.SHARE_CONTACT
+        } else {
+            SettingsSection.ROOT
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            previewPlayer.stop()
+            onDismiss()
+        },
+        sheetState = sheetState,
+        containerColor = colors.glassSheetFill,
+        contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(colors.glassBorder)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp, vertical = 10.dp)
+        ) {
+            // En-tête épuré avec retour si sous-menu
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (section != SettingsSection.ROOT) {
+                    IconButton(
+                        onClick = {
+                            previewPlayer.stop()
+                            playingSoundId = null
+                            section = if (section == SettingsSection.UPDATE) {
+                                SettingsSection.SHARE_CONTACT
+                            } else {
+                                SettingsSection.ROOT
+                            }
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("settings_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Retour aux paramètres",
+                            tint = colors.textPrimary
+                        )
+                    }
+                }
+                Text(
+                    text = section.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary
+                )
+            }
+
+            AnimatedContent(
+                targetState = section,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "settings_section_transition"
+            ) { currentSection ->
+                when (currentSection) {
+                    SettingsSection.ROOT -> {
+                        SettingsRootContent(
+                            state = state,
+                            onNavigate = { section = it },
+                            onOpenNotificationSettings = onOpenNotificationSettings,
+                            onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                            onOpenFullScreenAlarmSettings = onOpenFullScreenAlarmSettings
+                        )
+                    }
+
+                    SettingsSection.PROFILE -> {
+                        SettingsProfileContent(
+                            currentUserName = state.userName,
+                            onSaveUserName = { newName ->
+                                onSetUserName(newName)
+                                section = SettingsSection.ROOT
+                            }
+                        )
+                    }
+
+                    SettingsSection.AMBIANCE_SOUND -> {
+                        SettingsAmbianceAndSoundContent(
+                            state = state,
+                            playingSoundId = playingSoundId,
+                            onSelectBackground = onSelectBackground,
+                            onSelectBlurIntensity = onSelectBlurIntensity,
+                            onSelectAndPreviewSound = { sound ->
+                                onSelectNotificationSound(sound)
+                                val willStop = playingSoundId == sound.id
+                                previewPlayer.play(context, sound) {
+                                    playingSoundId = null
+                                }
+                                playingSoundId = if (willStop) null else sound.id
+                            }
+                        )
+                    }
+
+                    SettingsSection.RELANCES -> {
+                        SettingsRelancesContent(
+                            state = state,
+                            onSetRelanceInterval = onSetRelanceInterval,
+                            onSetMaxRelanceCount = onSetMaxRelanceCount,
+                            onSetDefaultAutoRelance = onSetDefaultAutoRelance,
+                            onSetMorningHour = onSetMorningHour,
+                            onSetGentleNotifications = onSetGentleNotifications,
+                            onSaved = { section = SettingsSection.ROOT }
+                        )
+                    }
+
+                    SettingsSection.SHARE_CONTACT -> {
+                        SettingsShareAndContactContent(
+                            onShareApp = onShareApp,
+                            onContactWhatsApp = onContactWhatsApp,
+                            onOpenUpdateSection = { section = SettingsSection.UPDATE },
+                            onReplayTutorial = onReplayTutorial
+                        )
+                    }
+
+                    SettingsSection.UPDATE -> {
+                        SettingsUpdateContent(
+                            state = state,
+                            onCheckForUpdates = onCheckForUpdates,
+                            onOpenUpdateDownload = onOpenUpdateDownload
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRootContent(
+    state: RappelUiState,
+    onNavigate: (SettingsSection) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+    onOpenFullScreenAlarmSettings: () -> Unit
+) {
+    val colors = rappelColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        val greetingSubtitle = if (state.userName.isNotBlank()) {
+            "BIENVENUE ${state.userName.trim().uppercase(Locale.FRENCH)}"
+        } else {
+            "Personnaliser le message d'accueil"
+        }
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.Person,
+            title = "Votre prénom ou pseudo",
+            subtitle = greetingSubtitle,
+            onClick = { onNavigate(SettingsSection.PROFILE) },
+            modifier = Modifier.testTag("settings_nav_profile")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.Palette,
+            title = "Ambiance & Son",
+            subtitle = "${state.selectedBackground.label} · ${state.selectedNotificationSound.label}",
+            onClick = { onNavigate(SettingsSection.AMBIANCE_SOUND) },
+            modifier = Modifier.testTag("settings_nav_appearance")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.Repeat,
+            title = "Relances & Horaires",
+            subtitle = "${state.autoRelanceIntervalMinutes} min · Max ${state.maxRelanceCount} · ${String.format(Locale.FRENCH, "%02d:00", state.morningReminderHour)}",
+            onClick = { onNavigate(SettingsSection.RELANCES) },
+            modifier = Modifier.testTag("settings_nav_relances")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.Share,
+            title = "Partager & Contacter",
+            subtitle = "Partage · WhatsApp · Mise à jour · Tutoriel",
+            onClick = { onNavigate(SettingsSection.SHARE_CONTACT) },
+            modifier = Modifier.testTag("settings_nav_share_contact")
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "FIABILITÉ SYSTÈME",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SystemCompactPill(
+                icon = Icons.Outlined.NotificationsActive,
+                title = "Notifications",
+                statusText = if (state.hasNotificationPermission) "Autorisées" else "À activer",
+                isHealthy = state.hasNotificationPermission,
+                onClick = onOpenNotificationSettings,
+                modifier = Modifier.weight(1f)
+            )
+            SystemCompactPill(
+                icon = Icons.Outlined.AlarmOn,
+                title = "Alarmes",
+                statusText = if (state.canScheduleExactAlarms) "Exactes" else "Approximatif",
+                isHealthy = state.canScheduleExactAlarms,
+                onClick = onOpenExactAlarmSettings,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        SystemCompactPill(
+            icon = Icons.Outlined.Fullscreen,
+            title = "Plein écran sur verrouillage",
+            statusText = if (state.canUseFullScreenIntent) "Autorisé" else "À activer",
+            isHealthy = state.canUseFullScreenIntent,
+            onClick = onOpenFullScreenAlarmSettings,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_fullscreen_alarm_pill")
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "BY PHOENIX · v${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelSmall.copy(
+                letterSpacing = 2.0.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = colors.textMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .testTag("by_phoenix_settings_footer")
+        )
+    }
+}
+
+@Composable
+private fun SettingsProfileContent(
+    currentUserName: String,
+    onSaveUserName: (String) -> Unit
+) {
+    val colors = rappelColors
+    var draftName by remember(currentUserName) { mutableStateOf(currentUserName) }
+    val focusManager = LocalFocusManager.current
+    val previewGreeting = remember(draftName) {
+        val trimmed = draftName.trim()
+        if (trimmed.isNotEmpty()) {
+            "BIENVENUE ${trimmed.uppercase(Locale.FRENCH)}"
+        } else {
+            "BIENVENUE À VOUS"
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        FrostedGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            fillColor = colors.accentContainer,
+            borderColor = colors.accentPrimary.copy(alpha = 0.55f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "APERÇU SUR L'ACCUEIL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.accentPrimary
+                )
+                Text(
+                    text = previewGreeting,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = draftName,
+            onValueChange = { raw ->
+                if (raw.length <= 24) {
+                    draftName = raw
+                }
+            },
+            label = { Text("Votre prénom ou pseudo") },
+            placeholder = { Text("Ex. Alex") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Words,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    focusManager.clearFocus()
+                    onSaveUserName(draftName.trim())
+                }
+            ),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accentPrimary,
+                unfocusedBorderColor = colors.glassBorder,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedLabelColor = colors.accentPrimary,
+                unfocusedLabelColor = colors.textSecondary,
+                cursorColor = colors.accentPrimary,
+                focusedContainerColor = colors.glassCardFill,
+                unfocusedContainerColor = colors.glassCardFill
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_username_input")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (draftName.isNotBlank()) {
+                TextButton(
+                    onClick = { draftName = "" },
+                    modifier = Modifier.testTag("clear_username_button")
+                ) {
+                    Text(
+                        text = "Effacer",
+                        color = colors.textSecondary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    onSaveUserName(draftName.trim())
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accentPrimary,
+                    contentColor = colors.onAccent
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("save_username_button")
+            ) {
+                Text(
+                    text = if (currentUserName.isNotBlank()) "Modifier" else "Enregistrer",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SettingsAmbianceAndSoundContent(
+    state: RappelUiState,
+    playingSoundId: String?,
+    onSelectBackground: (AppBackground) -> Unit,
+    onSelectBlurIntensity: (BlurIntensity) -> Unit,
+    onSelectAndPreviewSound: (NotificationSound) -> Unit
+) {
+    val colors = rappelColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "FOND D'ÉCRAN (10 VISUELS)",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 6.dp)
+            ) {
+                items(
+                    items = AppBackground.entries,
+                    key = { it.id }
+                ) { bg ->
+                    val selected = state.selectedBackground == bg
+                    BackgroundPreviewCard(
+                        background = bg,
+                        selected = selected,
+                        onClick = { onSelectBackground(bg) },
+                        modifier = Modifier.testTag("bg_option_${bg.id.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "EFFET FLOU & TRANSPARENCE",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BlurIntensity.entries.forEach { level ->
+                    val selected = state.blurIntensity == level
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(CircleShape)
+                            .clickable { onSelectBlurIntensity(level) }
+                            .testTag("blur_option_${level.id.lowercase()}"),
+                        shape = CircleShape,
+                        color = if (selected) colors.accentContainer else colors.glassPillFill,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) colors.accentPrimary else colors.glassBorderSubtle
+                        )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = level.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) colors.accentPrimary else colors.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "SONNERIE DES NOTIFICATIONS",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            Text(
+                text = "Touchez un son pour l'écouter. Lors d'un rappel, il joue en boucle jusqu'à votre action.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary
+            )
+            NotificationSound.entries.forEach { sound ->
+                val selected = state.selectedNotificationSound == sound
+                val isPlaying = playingSoundId == sound.id
+                FrostedGlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectAndPreviewSound(sound) }
+                        .testTag("sound_option_${sound.id.lowercase()}"),
+                    shape = RoundedCornerShape(16.dp),
+                    fillColor = if (selected) colors.accentContainer else colors.glassCardFill,
+                    borderColor = if (selected) colors.accentPrimary else colors.glassBorderSubtle
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) colors.accentPrimary else colors.glassPillFill),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                contentDescription = if (isPlaying) "Arrêter" else "Écouter",
+                                tint = if (selected) colors.onAccent else colors.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sound.label,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                                color = if (selected) colors.accentPrimary else colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Durée ${sound.durationLabel} · Alarme en boucle",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = colors.textSecondary
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Son sélectionné",
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SettingsShareAndContactContent(
+    onShareApp: () -> Unit,
+    onContactWhatsApp: () -> Unit,
+    onOpenUpdateSection: () -> Unit,
+    onReplayTutorial: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SettingsCategoryRow(
+            icon = Icons.Outlined.Share,
+            title = "Partager l'application",
+            subtitle = "Envoyez Rappel à un proche ou par Xender.",
+            onClick = onShareApp,
+            modifier = Modifier.testTag("settings_share_app")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.SystemUpdate,
+            title = "Mise à jour de l'application",
+            subtitle = "Version ${BuildConfig.VERSION_NAME} · Vérifier via Internet",
+            onClick = onOpenUpdateSection,
+            modifier = Modifier.testTag("settings_open_update")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.Forum,
+            title = "Contacter sur WhatsApp",
+            subtitle = "Écrire directement pour une question ou un retour.",
+            onClick = onContactWhatsApp,
+            modifier = Modifier.testTag("settings_whatsapp_contact")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.HelpOutline,
+            title = "Tutoriel pas à pas",
+            subtitle = "Revoir le guide de prise en main.",
+            onClick = onReplayTutorial,
+            modifier = Modifier.testTag("settings_replay_tutorial")
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SettingsUpdateContent(
+    state: RappelUiState,
+    onCheckForUpdates: (String) -> Unit,
+    onOpenUpdateDownload: (String) -> Unit
+) {
+    val colors = rappelColors
+    val focusManager = LocalFocusManager.current
+    var draftSource by remember(state.updateSourceUrl) {
+        mutableStateOf(state.updateSourceUrl)
+    }
+    val status = state.appUpdateStatus
+    val isChecking = status is AppUpdateStatus.Checking
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        FrostedGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            fillColor = colors.glassCardFill,
+            borderColor = colors.glassBorderSubtle
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "VERSION INSTALLÉE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.accentPrimary
+                )
+                Text(
+                    text = "Rappel v${BuildConfig.VERSION_NAME} · BY PHOENIX",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Compatible avec les copies reçues via Xender : la mise à jour conserve vos tâches et réglages.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "SOURCE DES MISES À JOUR (GITHUB OU JSON)",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            OutlinedTextField(
+                value = draftSource,
+                onValueChange = { raw ->
+                    if (raw.length <= 300) {
+                        draftSource = raw
+                    }
+                },
+                label = { Text("Dépôt GitHub ou lien JSON") },
+                placeholder = { Text("Ex. phoenix/rappel ou https://.../update.json") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        onCheckForUpdates(draftSource.trim())
+                    }
+                ),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.glassBorder,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    focusedLabelColor = colors.accentPrimary,
+                    unfocusedLabelColor = colors.textSecondary,
+                    cursorColor = colors.accentPrimary,
+                    focusedContainerColor = colors.glassCardFill,
+                    unfocusedContainerColor = colors.glassCardFill
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("update_source_input")
+            )
+        }
+
+        Button(
+            onClick = {
+                focusManager.clearFocus()
+                onCheckForUpdates(draftSource.trim())
+            },
+            enabled = !isChecking,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accentPrimary,
+                contentColor = colors.onAccent
+            ),
+            contentPadding = PaddingValues(vertical = 15.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("check_updates_button")
+        ) {
+            if (isChecking) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = colors.onAccent,
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Vérification en cours...",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            } else {
+                Text(
+                    text = "Vérifier les mises à jour",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+
+        when (status) {
+            AppUpdateStatus.Idle, AppUpdateStatus.Checking -> Unit
+
+            AppUpdateStatus.SourceNotConfigured -> {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    fillColor = colors.glassCardFill,
+                    borderColor = colors.glassBorderSubtle
+                ) {
+                    Text(
+                        text = "Renseignez un dépôt GitHub (utilisateur/depot) ou une URL JSON ci-dessus pour rechercher une nouvelle version.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+
+            is AppUpdateStatus.UpToDate -> {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    fillColor = colors.accentContainer,
+                    borderColor = colors.accentPrimary.copy(alpha = 0.55f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = colors.accentPrimary
+                        )
+                        Text(
+                            text = "Votre application (v${status.currentVersionName}) est déjà à jour.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+            }
+
+            is AppUpdateStatus.UpdateAvailable -> {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    fillColor = colors.accentContainer,
+                    borderColor = colors.accentPrimary
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Nouvelle version disponible : ${status.latestVersionName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.accentPrimary
+                        )
+                        if (status.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = status.releaseNotes,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                                maxLines = 5,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = { onOpenUpdateDownload(status.downloadUrl) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentPrimary,
+                                contentColor = colors.onAccent
+                            ),
+                            contentPadding = PaddingValues(vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("download_update_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Télécharger la mise à jour",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+            }
+
+            is AppUpdateStatus.Error -> {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    fillColor = colors.overdueContainer,
+                    borderColor = colors.overdueAmber.copy(alpha = 0.55f)
+                ) {
+                    Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.overdueAmber,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SettingsRelancesContent(
+    state: RappelUiState,
+    onSetRelanceInterval: (Int) -> Unit,
+    onSetMaxRelanceCount: (Int) -> Unit,
+    onSetDefaultAutoRelance: (Boolean) -> Unit,
+    onSetMorningHour: (Int) -> Unit,
+    onSetGentleNotifications: (Boolean) -> Unit,
+    onSaved: () -> Unit
+) {
+    val colors = rappelColors
+    var intervalInput by remember(state.autoRelanceIntervalMinutes) {
+        mutableStateOf(state.autoRelanceIntervalMinutes.toString())
+    }
+    var maxCountInput by remember(state.maxRelanceCount) {
+        mutableStateOf(state.maxRelanceCount.toString())
+    }
+    var morningHourInput by remember(state.morningReminderHour) {
+        mutableStateOf(state.morningReminderHour.toString())
+    }
+
+    val parsedInterval = intervalInput.toIntOrNull()
+    val intervalValid = parsedInterval != null &&
+        parsedInterval in RappelPreferences.MIN_RELANCE_MINUTES..RappelPreferences.MAX_RELANCE_MINUTES
+
+    val parsedMaxCount = maxCountInput.toIntOrNull()
+    val maxCountValid = parsedMaxCount != null &&
+        parsedMaxCount in RappelPreferences.MIN_RELANCE_COUNT..RappelPreferences.MAX_RELANCE_COUNT
+
+    val parsedMorning = morningHourInput.toIntOrNull()
+    val morningValid = parsedMorning != null && parsedMorning in 0..23
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        FrostedGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            fillColor = colors.glassCardFill,
+            borderColor = colors.glassBorderSubtle
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Relancer par défaut",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Activé automatiquement sur les nouvelles tâches ponctuelles",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = state.defaultAutoRelanceEnabled,
+                    onCheckedChange = onSetDefaultAutoRelance,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onAccent,
+                        checkedTrackColor = colors.accentPrimary,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.glassPillFill
+                    )
+                )
+            }
+        }
+
+        FrostedGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            fillColor = colors.glassCardFill,
+            borderColor = colors.glassBorderSubtle
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Notifications douces occasionnelles",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Résumé doux du jour et pré-rappel discret · Canal séparé sans alarme",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = state.gentleNotificationsEnabled,
+                    onCheckedChange = onSetGentleNotifications,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onAccent,
+                        checkedTrackColor = colors.accentPrimary,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.glassPillFill
+                    ),
+                    modifier = Modifier.testTag("gentle_notifications_switch")
+                )
+            }
+        }
+
+        // Intervalle personnalisé libre
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "INTERVALLE ENTRE RELANCES (EN MINUTES)",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            OutlinedTextField(
+                value = intervalInput,
+                onValueChange = { raw ->
+                    intervalInput = raw.filter { it.isDigit() }.take(4)
+                },
+                label = { Text("Saisir un délai (1 à 1440 min)") },
+                suffix = { Text("min", color = colors.textSecondary) },
+                isError = !intervalValid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.glassBorder,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    focusedLabelColor = colors.accentPrimary,
+                    unfocusedLabelColor = colors.textSecondary,
+                    cursorColor = colors.accentPrimary,
+                    focusedContainerColor = colors.glassCardFill,
+                    unfocusedContainerColor = colors.glassCardFill
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("relance_interval_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(10, 15, 30, 60).forEach { preset ->
+                    QuickValueChip(
+                        label = "$preset min",
+                        selected = intervalInput == preset.toString(),
+                        onClick = { intervalInput = preset.toString() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Nombre maximal de relances personnalisé
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "NOMBRE MAXIMAL DE RELANCES",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            OutlinedTextField(
+                value = maxCountInput,
+                onValueChange = { raw ->
+                    maxCountInput = raw.filter { it.isDigit() }.take(2)
+                },
+                label = { Text("Saisir un nombre (1 à 99)") },
+                suffix = { Text("fois", color = colors.textSecondary) },
+                isError = !maxCountValid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.glassBorder,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    focusedLabelColor = colors.accentPrimary,
+                    unfocusedLabelColor = colors.textSecondary,
+                    cursorColor = colors.accentPrimary,
+                    focusedContainerColor = colors.glassCardFill,
+                    unfocusedContainerColor = colors.glassCardFill
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("relance_max_count_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(5, 12, 24, 50).forEach { preset ->
+                    QuickValueChip(
+                        label = "$preset×",
+                        selected = maxCountInput == preset.toString(),
+                        onClick = { maxCountInput = preset.toString() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Heure personnalisée pour "Demain"
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "HEURE PAR DÉFAUT POUR « DEMAIN »",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            OutlinedTextField(
+                value = morningHourInput,
+                onValueChange = { raw ->
+                    morningHourInput = raw.filter { it.isDigit() }.take(2)
+                },
+                label = { Text("Heure du matin (0 à 23 h)") },
+                suffix = { Text("h 00", color = colors.textSecondary) },
+                isError = !morningValid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.glassBorder,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    focusedLabelColor = colors.accentPrimary,
+                    unfocusedLabelColor = colors.textSecondary,
+                    cursorColor = colors.accentPrimary,
+                    focusedContainerColor = colors.glassCardFill,
+                    unfocusedContainerColor = colors.glassCardFill
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("morning_hour_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(7, 8, 9, 10).forEach { hour ->
+                    QuickValueChip(
+                        label = String.format(Locale.FRENCH, "%02d:00", hour),
+                        selected = morningHourInput == hour.toString(),
+                        onClick = { morningHourInput = hour.toString() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                if (intervalValid && parsedInterval != null) {
+                    onSetRelanceInterval(parsedInterval)
+                }
+                if (maxCountValid && parsedMaxCount != null) {
+                    onSetMaxRelanceCount(parsedMaxCount)
+                }
+                if (morningValid && parsedMorning != null) {
+                    onSetMorningHour(parsedMorning)
+                }
+                onSaved()
+            },
+            enabled = intervalValid && maxCountValid && morningValid,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accentPrimary,
+                contentColor = colors.onAccent
+            ),
+            contentPadding = PaddingValues(vertical = 15.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("save_relance_prefs_button")
+        ) {
+            Text(
+                text = "Enregistrer mes préférences",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = rappelColors
+    FrostedGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        fillColor = colors.glassCardFill,
+        borderColor = colors.glassBorderSubtle
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(colors.accentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.accentPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SystemCompactPill(
+    icon: ImageVector,
+    title: String,
+    statusText: String,
+    isHealthy: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = rappelColors
+    FrostedGlassSurface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        fillColor = if (isHealthy) colors.glassCardFill else colors.overdueContainer,
+        borderColor = if (isHealthy) colors.glassBorderSubtle else colors.overdueAmber.copy(alpha = 0.45f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isHealthy) colors.accentPrimary else colors.overdueAmber,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = if (isHealthy) colors.accentPrimary else colors.overdueAmber,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickValueChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = rappelColors
+    Surface(
+        modifier = modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) colors.accentContainer else colors.glassPillFill,
+        border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.glassBorderSubtle)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) colors.accentPrimary else colors.textSecondary
+            )
+        }
+    }
+}
+
+private val backgroundThumbnailCache = LruCache<Int, ImageBitmap>(12)
+
+private fun loadDownsampledThumbnail(context: Context, resId: Int): ImageBitmap? {
+    backgroundThumbnailCache.get(resId)?.let { return it }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = 4
+    }
+    val bitmap = runCatching {
+        BitmapFactory.decodeResource(context.resources, resId, options)
+    }.getOrNull() ?: return null
+    val imageBitmap = bitmap.asImageBitmap()
+    backgroundThumbnailCache.put(resId, imageBitmap)
+    return imageBitmap
+}
+
+@Composable
+private fun BackgroundPreviewCard(
+    background: AppBackground,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = rappelColors
+    val context = LocalContext.current
+    val thumbnail by produceState<ImageBitmap?>(
+        initialValue = backgroundThumbnailCache.get(background.crispResId),
+        key1 = background.crispResId
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                loadDownsampledThumbnail(context.applicationContext, background.crispResId)
+            }
+        }
+    }
+    val bottomScrim = remember(colors.bgDeep) {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            1.0f to colors.bgDeep.copy(alpha = 0.78f)
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .width(84.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 84.dp, height = 114.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.bgDeep)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) colors.accentPrimary else colors.glassBorder,
+                    shape = RoundedCornerShape(18.dp)
+                )
+        ) {
+            val loaded = thumbnail
+            if (loaded != null) {
+                Image(
+                    bitmap = loaded,
+                    contentDescription = background.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bottomScrim)
+            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.accentPrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Sélectionné",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Text(
+                text = background.label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 11.sp
+                ),
+                color = if (selected) colors.accentPrimary else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 6.dp, vertical = 8.dp)
+            )
+        }
+    }
+}

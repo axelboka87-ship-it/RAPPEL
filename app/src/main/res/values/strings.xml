@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Rappel</string>
+    <string name="notif_channel_name">Rappels de tâches</string>
+    <string name="notif_channel_desc">Notifications exactes et relances pour vos tâches personnelles</string>
+    <string name="notif_action_stop">Arrêter</string>
+    <string name="notif_action_done">Fait</string>
+    <string name="notif_action_snooze_15m">+15 min</string>
+    <string name="notif_action_snooze_1h">+1 h</string>
+    <string name="notif_action_snooze_tomorrow">Demain</string>
+</resources>
