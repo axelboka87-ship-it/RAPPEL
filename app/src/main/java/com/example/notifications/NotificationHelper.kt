@@ -428,7 +428,8 @@ object NotificationHelper {
         context: Context,
         notificationId: Int,
         title: String,
-        body: String
+        body: String,
+        taskId: Long? = null
     ) {
         if (!hasNotificationPermission(context)) return
         ensureChannelExists(context)
@@ -450,6 +451,9 @@ object NotificationHelper {
             .apply {
                 if (largeIconBitmap != null) {
                     setLargeIcon(largeIconBitmap)
+                }
+                if (taskId != null && taskId > 0L) {
+                    addExtras(Bundle().apply { putLong(EXTRA_META_TASK_ID, taskId) })
                 }
             }
             .setContentTitle(title)
@@ -474,6 +478,7 @@ object NotificationHelper {
         val compat = NotificationManagerCompat.from(context)
         if (slotMinute >= 0) {
             compat.cancel(notificationId(taskId, slotMinute))
+            compat.cancel(preReminderNotificationId(taskId, slotMinute))
             return
         }
         compat.cancel(notificationId(taskId, -1))

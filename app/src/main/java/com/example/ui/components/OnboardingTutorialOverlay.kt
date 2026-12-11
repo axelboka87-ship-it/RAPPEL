@@ -156,7 +156,7 @@ fun OnboardingTutorialOverlay(
     val paddingPx = with(density) { 10.dp.toPx() }
     val cornerPx = with(density) { 20.dp.toPx() }
 
-    var draftName by remember(initialUserName) { mutableStateOf(initialUserName) }
+    var draftName by remember { mutableStateOf(initialUserName) }
 
     val pulseTransition = rememberInfiniteTransition(label = "tutorial_pulse")
     val pulseScale by pulseTransition.animateFloat(
@@ -361,8 +361,9 @@ fun OnboardingTutorialOverlay(
                             OutlinedTextField(
                                 value = draftName,
                                 onValueChange = { raw ->
-                                    draftName = raw.take(24)
-                                    onSaveUserName(draftName)
+                                    if (raw.length <= 24) {
+                                        draftName = raw
+                                    }
                                 },
                                 label = { Text("Votre prénom ou pseudo") },
                                 placeholder = { Text("Ex. Johnny") },

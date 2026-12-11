@@ -420,7 +420,7 @@ private fun SettingsProfileContent(
     onSaveUserName: (String) -> Unit
 ) {
     val colors = rappelColors
-    var draftName by remember(currentUserName) { mutableStateOf(currentUserName) }
+    var draftName by remember { mutableStateOf(currentUserName) }
     val focusManager = LocalFocusManager.current
     val previewGreeting = remember(draftName) {
         val trimmed = draftName.trim()
@@ -759,7 +759,7 @@ private fun SettingsUpdateContent(
 ) {
     val colors = rappelColors
     val focusManager = LocalFocusManager.current
-    var draftSource by remember(state.updateSourceUrl) {
+    var draftSource by remember {
         mutableStateOf(state.updateSourceUrl)
     }
     val status = state.appUpdateStatus
@@ -1013,13 +1013,13 @@ private fun SettingsRelancesContent(
     onSaved: () -> Unit
 ) {
     val colors = rappelColors
-    var intervalInput by remember(state.autoRelanceIntervalMinutes) {
+    var intervalInput by remember {
         mutableStateOf(state.autoRelanceIntervalMinutes.toString())
     }
-    var maxCountInput by remember(state.maxRelanceCount) {
+    var maxCountInput by remember {
         mutableStateOf(state.maxRelanceCount.toString())
     }
-    var morningHourInput by remember(state.morningReminderHour) {
+    var morningHourInput by remember {
         mutableStateOf(state.morningReminderHour.toString())
     }
 

@@ -346,4 +346,13 @@ class RecurrenceEngineTest {
         """.trimIndent()
         assertTrue(AppUpdateChecker.parseUpdateManifest(unsafeUrlJson, 1, "1.0") is AppUpdateStatus.UpToDate)
     }
+
+    @Test
+    fun scheduler_skipsStalePastSlotsButAllowsCurrentMinuteAndFutureSlots() {
+        val now = millis(2026, Calendar.DECEMBER, 10, 11, 0)
+        assertFalse(ReminderScheduler.shouldSchedulePrimarySlot(now - 61_000L, now))
+        assertFalse(ReminderScheduler.shouldSchedulePrimarySlot(millis(2026, Calendar.DECEMBER, 10, 7, 0), now))
+        assertTrue(ReminderScheduler.shouldSchedulePrimarySlot(now - 30_000L, now))
+        assertTrue(ReminderScheduler.shouldSchedulePrimarySlot(now + 60_000L, now))
+    }
 }

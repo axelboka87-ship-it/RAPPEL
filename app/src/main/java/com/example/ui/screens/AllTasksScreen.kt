@@ -82,9 +82,11 @@ fun AllTasksScreen(
 ) {
     val colors = rappelColors
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var localQuery by rememberSaveable { mutableStateOf(state.searchQuery) }
     val overdueIds = state.overdueIdSet
 
-    BackHandler(enabled = searchExpanded || state.searchQuery.isNotEmpty()) {
+    BackHandler(enabled = searchExpanded || localQuery.isNotEmpty()) {
+        localQuery = ""
         onSearchQueryChange("")
         searchExpanded = false
     }
@@ -131,7 +133,7 @@ fun AllTasksScreen(
         }
     }
 
-    val query = state.searchQuery.trim()
+    val query = localQuery.trim()
     val displayedTasks = remember(categoryFiltered, query) {
         val normalizedQuery = normalizeForSearch(query)
         if (normalizedQuery.isEmpty()) {
@@ -205,6 +207,7 @@ fun AllTasksScreen(
                                     .clip(CircleShape)
                                     .clickable {
                                         if (searchExpanded) {
+                                            localQuery = ""
                                             onSearchQueryChange("")
                                         }
                                         searchExpanded = !searchExpanded
@@ -352,7 +355,7 @@ fun AllTasksScreen(
                         }
                     }
 
-                    AnimatedVisibility(visible = searchExpanded || state.searchQuery.isNotEmpty()) {
+                    AnimatedVisibility(visible = searchExpanded || localQuery.isNotEmpty()) {
                         Column {
                             Spacer(modifier = Modifier.height(12.dp))
                             FrostedGlassSurface(
@@ -375,7 +378,7 @@ fun AllTasksScreen(
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Box(modifier = Modifier.weight(1f)) {
-                                        if (state.searchQuery.isEmpty()) {
+                                        if (localQuery.isEmpty()) {
                                             Text(
                                                 text = "Rechercher une tâche...",
                                                 style = MaterialTheme.typography.bodyLarge,
@@ -383,8 +386,11 @@ fun AllTasksScreen(
                                             )
                                         }
                                         BasicTextField(
-                                            value = state.searchQuery,
-                                            onValueChange = onSearchQueryChange,
+                                            value = localQuery,
+                                            onValueChange = { newValue ->
+                                                localQuery = newValue
+                                                onSearchQueryChange(newValue)
+                                            },
                                             singleLine = true,
                                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                                             cursorBrush = SolidColor(colors.accentPrimary),
@@ -393,9 +399,12 @@ fun AllTasksScreen(
                                                 .testTag("search_input")
                                         )
                                     }
-                                    if (state.searchQuery.isNotEmpty()) {
+                                    if (localQuery.isNotEmpty()) {
                                         IconButton(
-                                            onClick = { onSearchQueryChange("") },
+                                            onClick = {
+                                                localQuery = ""
+                                                onSearchQueryChange("")
+                                            },
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(

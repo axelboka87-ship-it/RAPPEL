@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -90,13 +92,16 @@ fun TaskEditorSheet(
     morningHour: Int,
     onDismiss: () -> Unit,
     onUpdate: ((TaskEditorState) -> TaskEditorState) -> Unit,
-    onSave: () -> Unit,
+    onSave: (String) -> Unit,
     onDelete: (Long) -> Unit,
-    onQuickSnoozeMinutes: (Int) -> Unit,
-    onQuickSnoozeTomorrow: () -> Unit
+    onQuickSnoozeMinutes: (Int, String) -> Unit,
+    onQuickSnoozeTomorrow: (String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = rappelColors
+    var titleDraft by remember(editor.editingTaskId, editor.createdAtMillis) {
+        mutableStateOf(editor.title)
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDeadlinePicker by remember { mutableStateOf(false) }
     // null = fermé, -1 = ajout d'une nouvelle heure, >= 0 = modification du créneau à cet index
@@ -158,16 +163,22 @@ fun TaskEditorSheet(
                 }
             }
 
-            // Saisie du libellé
+            // Saisie du libellé (état local synchrone pour éviter toute désynchronisation clavier)
             OutlinedTextField(
-                value = editor.title,
+                value = titleDraft,
                 onValueChange = { value ->
-                    onUpdate { it.copy(title = value, titleError = null) }
+                    titleDraft = value
+                    if (editor.titleError != null) {
+                        onUpdate { it.copy(titleError = null) }
+                    }
                 },
                 label = { Text("Qu'avez-vous à faire ?") },
                 placeholder = { Text("Ex. Appeler le dentiste, Arroser les plantes...") },
                 isError = editor.titleError != null,
                 supportingText = editor.titleError?.let { err -> { Text(err, color = colors.dangerCoral) } },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences
+                ),
                 singleLine = false,
                 maxLines = 3,
                 shape = RoundedCornerShape(18.dp),
@@ -250,16 +261,17 @@ fun TaskEditorSheet(
                         selected = editor.taskType == TaskType.ONE_TIME,
                         onClick = {
                             onUpdate { current ->
-                                val syncedDue = Calendar.getInstance().apply {
-                                    timeInMillis = current.dueAtMillis
-                                    set(Calendar.HOUR_OF_DAY, current.recurrenceHour)
-                                    set(Calendar.MINUTE, current.recurrenceMinute)
-                                    set(Calendar.SECOND, 0)
-                                    set(Calendar.MILLISECOND, 0)
-                                }.timeInMillis
+                                val firstMinute = current.selectedTimesMinutes.firstOrNull()
+                                    ?: TaskAlarmSlot.fromHourMinute(current.recurrenceHour, current.recurrenceMinute)
+                                val syncedDue = RecurrenceEngine.combineDateWithMinuteOfDay(
+                                    dateMillis = current.dueAtMillis,
+                                    minuteOfDay = firstMinute
+                                )
                                 current.copy(
                                     taskType = TaskType.ONE_TIME,
-                                    dueAtMillis = syncedDue
+                                    dueAtMillis = syncedDue,
+                                    recurrenceHour = firstMinute / 60,
+                                    recurrenceMinute = firstMinute % 60
                                 )
                             }
                         },
@@ -276,10 +288,15 @@ fun TaskEditorSheet(
                                 val cal = Calendar.getInstance().apply {
                                     timeInMillis = current.dueAtMillis
                                 }
+                                val firstMinute = current.selectedTimesMinutes.firstOrNull()
+                                    ?: TaskAlarmSlot.fromHourMinute(
+                                        cal.get(Calendar.HOUR_OF_DAY),
+                                        cal.get(Calendar.MINUTE)
+                                    )
                                 current.copy(
                                     taskType = TaskType.RECURRING,
-                                    recurrenceHour = cal.get(Calendar.HOUR_OF_DAY),
-                                    recurrenceMinute = cal.get(Calendar.MINUTE),
+                                    recurrenceHour = firstMinute / 60,
+                                    recurrenceMinute = firstMinute % 60,
                                     recurrenceMonthDay = cal.get(Calendar.DAY_OF_MONTH)
                                 )
                             }
@@ -310,9 +327,12 @@ fun TaskEditorSheet(
                                 val mergedTimes = (listOf(presetMin) + current.selectedTimesMinutes.drop(1))
                                     .distinct()
                                     .sorted()
+                                val first = mergedTimes.firstOrNull() ?: presetMin
                                 current.copy(
                                     dueAtMillis = target,
-                                    selectedTimesMinutes = mergedTimes
+                                    selectedTimesMinutes = mergedTimes,
+                                    recurrenceHour = first / 60,
+                                    recurrenceMinute = first % 60
                                 )
                             }
                         },
@@ -335,9 +355,12 @@ fun TaskEditorSheet(
                                 val mergedTimes = (listOf(presetMin) + current.selectedTimesMinutes.drop(1))
                                     .distinct()
                                     .sorted()
+                                val first = mergedTimes.firstOrNull() ?: presetMin
                                 current.copy(
                                     dueAtMillis = cal.timeInMillis,
-                                    selectedTimesMinutes = mergedTimes
+                                    selectedTimesMinutes = mergedTimes,
+                                    recurrenceHour = first / 60,
+                                    recurrenceMinute = first % 60
                                 )
                             }
                         },
@@ -352,9 +375,12 @@ fun TaskEditorSheet(
                                 val mergedTimes = (listOf(presetMin) + current.selectedTimesMinutes.drop(1))
                                     .distinct()
                                     .sorted()
+                                val first = mergedTimes.firstOrNull() ?: presetMin
                                 current.copy(
                                     dueAtMillis = target,
-                                    selectedTimesMinutes = mergedTimes
+                                    selectedTimesMinutes = mergedTimes,
+                                    recurrenceHour = first / 60,
+                                    recurrenceMinute = first % 60
                                 )
                             }
                         },
@@ -440,17 +466,17 @@ fun TaskEditorSheet(
                         ) {
                             QuickPresetChip(
                                 label = "+15 min",
-                                onClick = { onQuickSnoozeMinutes(15) },
+                                onClick = { onQuickSnoozeMinutes(15, titleDraft) },
                                 modifier = Modifier.weight(1f)
                             )
                             QuickPresetChip(
                                 label = "+1 h",
-                                onClick = { onQuickSnoozeMinutes(60) },
+                                onClick = { onQuickSnoozeMinutes(60, titleDraft) },
                                 modifier = Modifier.weight(1f)
                             )
                             QuickPresetChip(
                                 label = "Demain",
-                                onClick = onQuickSnoozeTomorrow,
+                                onClick = { onQuickSnoozeTomorrow(titleDraft) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -743,7 +769,7 @@ fun TaskEditorSheet(
 
             // Bouton capsule principal de sauvegarde
             Button(
-                onClick = onSave,
+                onClick = { onSave(titleDraft) },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accentPrimary,

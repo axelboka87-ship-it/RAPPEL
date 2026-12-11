@@ -405,10 +405,10 @@ fun RappelApp(
             morningHour = state.morningReminderHour,
             onDismiss = viewModel::closeEditor,
             onUpdate = viewModel::updateEditor,
-            onSave = viewModel::saveEditor,
+            onSave = { title -> viewModel.saveEditor(title) },
             onDelete = viewModel::deleteTask,
-            onQuickSnoozeMinutes = { mins -> viewModel.snoozeFromEditor(mins) },
-            onQuickSnoozeTomorrow = { viewModel.snoozeFromEditor(null) }
+            onQuickSnoozeMinutes = { mins, title -> viewModel.snoozeFromEditor(mins, title) },
+            onQuickSnoozeTomorrow = { title -> viewModel.snoozeFromEditor(null, title) }
         )
     }
 

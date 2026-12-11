@@ -279,7 +279,8 @@ class ReminderReceiver : BroadcastReceiver() {
                     context = appContext,
                     notificationId = NotificationHelper.preReminderNotificationId(taskId, slotMinute),
                     title = title,
-                    body = body
+                    body = body,
+                    taskId = taskId
                 )
                 prefs.lastPreReminderKey = preKey
                 prefs.lastGentleSentAtMillis = now

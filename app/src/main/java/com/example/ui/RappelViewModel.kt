@@ -66,7 +66,9 @@ data class TaskEditorState(
     val autoRelanceEnabled: Boolean = true,
     val deadlineAtMillis: Long? = null,
     val isCompleted: Boolean = false,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val originalDueDayStartMillis: Long? = null,
+    val originalSlots: List<TaskAlarmSlot> = emptyList()
 )
 
 @Immutable
@@ -378,7 +380,9 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             autoRelanceEnabled = task.autoRelanceEnabled,
             deadlineAtMillis = task.deadlineAtMillis,
             isCompleted = task.isCompleted,
-            createdAtMillis = task.createdAtMillis
+            createdAtMillis = task.createdAtMillis,
+            originalDueDayStartMillis = RecurrenceEngine.startOfTodayMillis(task.dueAtMillis),
+            originalSlots = task.resolvedSlots()
         )
     }
 
@@ -391,18 +395,25 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         editorFlow.value = transform(current)
     }
 
-    fun saveEditor() {
+    fun saveEditor(draftTitle: String? = null) {
         val editor = editorFlow.value ?: return
-        val trimmedTitle = editor.title.trim()
+        val rawTitle = draftTitle ?: editor.title
+        val trimmedTitle = rawTitle.trim()
         if (trimmedTitle.isEmpty()) {
-            editorFlow.value = editor.copy(titleError = "Veuillez saisir un libellé pour la tâche.")
+            editorFlow.value = editor.copy(
+                title = rawTitle,
+                titleError = "Veuillez saisir un libellé pour la tâche."
+            )
             return
         }
         if (editor.taskType == TaskType.RECURRING &&
             editor.recurrenceKind == RecurrenceKind.WEEKDAYS &&
             editor.recurrenceWeekdaysMask == 0
         ) {
-            editorFlow.value = editor.copy(titleError = "Sélectionnez au moins un jour de la semaine.")
+            editorFlow.value = editor.copy(
+                title = rawTitle,
+                titleError = "Sélectionnez au moins un jour de la semaine."
+            )
             return
         }
 
@@ -416,12 +427,29 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
         val (computedDueAt, slots) = when (editor.taskType) {
             TaskType.ONE_TIME -> {
-                val createdSlots = normalizedTimes.map { TaskAlarmSlot(minuteOfDay = it) }
+                val sameOriginalDay = editor.editingTaskId != null &&
+                    !editor.isCompleted &&
+                    editor.originalDueDayStartMillis == RecurrenceEngine.startOfTodayMillis(editor.dueAtMillis)
+                val existingByMinute = if (sameOriginalDay) {
+                    editor.originalSlots.associateBy { it.normalizedMinute }
+                } else {
+                    emptyMap()
+                }
+                val preservedSlots = normalizedTimes.map { minute ->
+                    existingByMinute[minute] ?: TaskAlarmSlot(minuteOfDay = minute)
+                }
+                val hasPending = preservedSlots.any { !it.isDoneForCycle }
+                val finalSlots = if (hasPending) {
+                    preservedSlots
+                } else {
+                    normalizedTimes.map { TaskAlarmSlot(minuteOfDay = it) }
+                }
+                val firstActive = finalSlots.firstOrNull { !it.isDoneForCycle } ?: finalSlots.first()
                 val firstDue = RecurrenceEngine.combineDateWithMinuteOfDay(
                     dateMillis = editor.dueAtMillis,
-                    minuteOfDay = createdSlots.first().normalizedMinute
+                    minuteOfDay = firstActive.normalizedMinute
                 )
-                firstDue to createdSlots
+                firstDue to finalSlots
             }
 
             TaskType.RECURRING -> {
@@ -435,7 +463,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
-        val firstSlot = slots.first()
+        val firstActiveSlot = slots.firstOrNull { !it.isDoneForCycle } ?: slots.first()
 
         val entity = TaskEntity(
             id = editor.editingTaskId ?: 0L,
@@ -443,17 +471,17 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             tagLabel = editor.tagLabel,
             taskType = editor.taskType,
             dueAtMillis = computedDueAt,
-            snoozedUntilMillis = null,
+            snoozedUntilMillis = firstActiveSlot.snoozedUntilMillis,
             isCompleted = false,
             completedAtMillis = null,
             recurrenceKind = if (editor.taskType == TaskType.RECURRING) editor.recurrenceKind else null,
             recurrenceIntervalDays = editor.recurrenceIntervalDays,
             recurrenceWeekdaysMask = editor.recurrenceWeekdaysMask,
             recurrenceMonthDay = editor.recurrenceMonthDay,
-            recurrenceHour = firstSlot.hour,
-            recurrenceMinute = firstSlot.minute,
+            recurrenceHour = firstActiveSlot.hour,
+            recurrenceMinute = firstActiveSlot.minute,
             autoRelanceEnabled = editor.autoRelanceEnabled,
-            nagCount = 0,
+            nagCount = firstActiveSlot.nagCount,
             deadlineAtMillis = editor.deadlineAtMillis,
             createdAtMillis = editor.createdAtMillis,
             alarmSlotsData = TaskAlarmSlot.encode(slots)
@@ -474,13 +502,13 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun snoozeFromEditor(minutes: Int?) {
+    fun snoozeFromEditor(minutes: Int?, draftTitle: String? = null) {
         val editor = editorFlow.value ?: return
         val taskId = editor.editingTaskId ?: return
         val existing = (uiState.value.allTodoTasks + uiState.value.allCompletedTasks)
             .firstOrNull { it.id == taskId } ?: return
 
-        val trimmedTitle = editor.title.trim().ifEmpty { existing.title }
+        val trimmedTitle = (draftTitle ?: editor.title).trim().ifEmpty { existing.title }
         val targetMillis = if (minutes != null) {
             System.currentTimeMillis() + minutes * 60_000L
         } else {

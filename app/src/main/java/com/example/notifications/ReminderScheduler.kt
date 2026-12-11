@@ -34,14 +34,16 @@ class ReminderScheduler(private val context: Context) {
         slots.forEachIndexed { slotIndex, slot ->
             if (!slot.isDoneForCycle) {
                 val rawTrigger = RecurrenceEngine.slotTriggerAtMillis(task, slot)
-                val triggerAtMillis = maxOf(rawTrigger, now + 2_000L)
-                val pendingIntent = buildAlarmPendingIntent(
-                    taskId = task.id,
-                    slotIndex = slotIndex,
-                    slotMinute = slot.normalizedMinute,
-                    isRelance = false
-                )
-                scheduleExactOrFallback(triggerAtMillis, pendingIntent)
+                if (shouldSchedulePrimarySlot(rawTrigger, now)) {
+                    val triggerAtMillis = maxOf(rawTrigger, now + 2_000L)
+                    val pendingIntent = buildAlarmPendingIntent(
+                        taskId = task.id,
+                        slotIndex = slotIndex,
+                        slotMinute = slot.normalizedMinute,
+                        isRelance = false
+                    )
+                    scheduleExactOrFallback(triggerAtMillis, pendingIntent)
+                }
             }
         }
     }
@@ -164,6 +166,11 @@ class ReminderScheduler(private val context: Context) {
     }
 
     companion object {
+        private const val PAST_SLOT_GRACE_MILLIS = 60_000L
+
+        internal fun shouldSchedulePrimarySlot(rawTriggerMillis: Long, nowMillis: Long): Boolean =
+            rawTriggerMillis >= nowMillis - PAST_SLOT_GRACE_MILLIS
+
         internal fun primaryRequestCode(taskId: Long, slotIndex: Int = 0): Int =
             NotificationHelper.slotRequestCode(taskId, slotIndex, NotificationHelper.OFFSET_PRIMARY_ALARM)
 
