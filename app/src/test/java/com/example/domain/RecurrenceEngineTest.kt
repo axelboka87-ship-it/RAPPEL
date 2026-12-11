@@ -10,6 +10,7 @@ import com.example.notifications.ReminderScheduler
 import com.example.ui.components.AppBackground
 import com.example.ui.theme.paletteForBackgroundId
 import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateScheduler
 import com.example.update.AppUpdateStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -354,5 +355,16 @@ class RecurrenceEngineTest {
         assertFalse(ReminderScheduler.shouldSchedulePrimarySlot(millis(2026, Calendar.DECEMBER, 10, 7, 0), now))
         assertTrue(ReminderScheduler.shouldSchedulePrimarySlot(now - 30_000L, now))
         assertTrue(ReminderScheduler.shouldSchedulePrimarySlot(now + 60_000L, now))
+    }
+
+    @Test
+    fun appUpdateChecker_isRemoteNewer_and_schedulerIntervalIsTwoHours() {
+        assertEquals(2L, AppUpdateScheduler.UPDATE_CHECK_INTERVAL_HOURS)
+        assertEquals(2 * 60 * 60_000L, AppUpdateScheduler.UPDATE_CHECK_INTERVAL_MILLIS)
+
+        assertTrue(AppUpdateChecker.isRemoteNewer(remoteVersionCode = 2, remoteVersionName = "1.0", currentVersionCode = 1, currentVersionName = "1.0"))
+        assertTrue(AppUpdateChecker.isRemoteNewer(remoteVersionCode = null, remoteVersionName = "v1.1.0", currentVersionCode = 1, currentVersionName = "1.0"))
+        assertFalse(AppUpdateChecker.isRemoteNewer(remoteVersionCode = 1, remoteVersionName = "1.0", currentVersionCode = 1, currentVersionName = "1.0"))
+        assertFalse(AppUpdateChecker.isRemoteNewer(remoteVersionCode = 1, remoteVersionName = "0.9.5", currentVersionCode = 2, currentVersionName = "1.0"))
     }
 }

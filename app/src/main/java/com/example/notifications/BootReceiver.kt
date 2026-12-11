@@ -6,6 +6,7 @@ import android.content.Intent
 import com.example.data.TaskRepository
 import com.example.data.local.RappelDatabase
 import com.example.data.local.RappelPreferences
+import com.example.update.AppUpdateScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,6 +33,9 @@ class BootReceiver : BroadcastReceiver() {
                 val scheduler = ReminderScheduler(appContext)
                 val repo = TaskRepository(db.taskDao(), scheduler, prefs, appContext)
                 repo.rescheduleAllActiveTasks()
+                if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    AppUpdateScheduler.ensureScheduled(appContext)
+                }
             } finally {
                 pendingResult.finish()
             }

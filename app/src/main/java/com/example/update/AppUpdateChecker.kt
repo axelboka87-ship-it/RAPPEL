@@ -119,10 +119,13 @@ object AppUpdateChecker {
                 val notes = root.stringValue("releaseNotes")
                     .ifBlank { root.stringValue("notes") }
 
-                val hasNewerCode = remoteCode != null && remoteCode > currentVersionCode
-                val hasNewerName = compareVersionStrings(remoteName, currentVersionName) > 0
-
-                return@runCatching if ((hasNewerCode || hasNewerName) && downloadUrl.isNotBlank()) {
+                return@runCatching if (isRemoteNewer(
+                        remoteVersionCode = remoteCode,
+                        remoteVersionName = remoteName,
+                        currentVersionCode = currentVersionCode,
+                        currentVersionName = currentVersionName
+                    ) && downloadUrl.isNotBlank()
+                ) {
                     AppUpdateStatus.UpdateAvailable(
                         latestVersionName = remoteName,
                         latestVersionCode = remoteCode,
@@ -168,10 +171,13 @@ object AppUpdateChecker {
             }
             val cleanRemoteVersion = tagName.ifBlank { return@runCatching AppUpdateStatus.UpToDate(currentVersionName) }
 
-            val hasNewerCode = bodyVersionCode != null && bodyVersionCode > currentVersionCode
-            val hasNewerTag = compareVersionStrings(cleanRemoteVersion, currentVersionName) > 0
-
-            if ((hasNewerCode || hasNewerTag) && finalUrl.isNotBlank()) {
+            if (isRemoteNewer(
+                    remoteVersionCode = bodyVersionCode,
+                    remoteVersionName = cleanRemoteVersion,
+                    currentVersionCode = currentVersionCode,
+                    currentVersionName = currentVersionName
+                ) && finalUrl.isNotBlank()
+            ) {
                 AppUpdateStatus.UpdateAvailable(
                     latestVersionName = cleanRemoteVersion,
                     latestVersionCode = bodyVersionCode,
@@ -184,6 +190,17 @@ object AppUpdateChecker {
         }.getOrElse {
             AppUpdateStatus.Error("Format de mise à jour non reconnu.")
         }
+    }
+
+    fun isRemoteNewer(
+        remoteVersionCode: Int?,
+        remoteVersionName: String,
+        currentVersionCode: Int,
+        currentVersionName: String
+    ): Boolean {
+        val hasNewerCode = remoteVersionCode != null && remoteVersionCode > currentVersionCode
+        val hasNewerName = compareVersionStrings(remoteVersionName, currentVersionName) > 0
+        return hasNewerCode || hasNewerName
     }
 
     private fun isValidWebUrl(url: String): Boolean {

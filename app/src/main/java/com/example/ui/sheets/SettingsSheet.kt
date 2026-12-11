@@ -795,9 +795,9 @@ private fun SettingsUpdateContent(
                 )
                 Text(
                     text = if (state.isUpdateSourceFromDefault) {
-                        "Canal officiel intégré activé : vérification automatique tous les 2 jours (compatible Xender sans perte de tâches)."
+                        "Canal officiel intégré activé : vérification automatique toutes les 2 heures, même application fermée (Wi-Fi et données mobiles, sans perte de tâches)."
                     } else {
-                        "Vérification automatique tous les 2 jours · Compatible avec les copies reçues via Xender sans perte de tâches."
+                        "Vérification automatique toutes les 2 heures, même application fermée (Wi-Fi et données mobiles) · Compatible Xender sans perte de tâches."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary

@@ -24,6 +24,7 @@ import com.example.BuildConfig
 import com.example.ui.components.AppBackground
 import com.example.ui.components.BlurIntensity
 import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateScheduler
 import com.example.update.AppUpdateStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -132,7 +133,12 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
     )
     private val settingsVersionFlow = MutableStateFlow(0)
     private val snackbarFlow = MutableStateFlow<String?>(null)
-    private val appUpdateStatusFlow = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
+    private val appUpdateStatusFlow = MutableStateFlow<AppUpdateStatus>(
+        prefs.getPendingUpdateIfNewer(
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            currentVersionName = BuildConfig.VERSION_NAME
+        ) ?: AppUpdateStatus.Idle
+    )
     private val isAutoUpdateCheckInFlight = AtomicBoolean(false)
 
     init {
@@ -140,15 +146,19 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val scheduler = ReminderScheduler(application)
         repository = TaskRepository(db.taskDao(), scheduler, prefs, application)
 
-        // Préparation des canaux système hors thread principal pour un démarrage instantané
+        // Préparation des canaux système et planification du worker 2h hors thread principal
         viewModelScope.launch(Dispatchers.IO) {
             NotificationHelper.ensureChannelExists(application)
+            AppUpdateScheduler.ensureScheduled(application)
         }
 
-        // Vérification silencieuse des mises à jour après le démarrage (tous les 2 jours)
+        // Vérification silencieuse des mises à jour après le démarrage et toutes les 2 heures
         viewModelScope.launch {
             delay(1_800L)
-            autoCheckForAppUpdatesIfDue()
+            while (true) {
+                autoCheckForAppUpdatesIfDue()
+                delay(AppUpdateScheduler.UPDATE_CHECK_INTERVAL_MILLIS)
+            }
         }
 
         // Secours discret aligné sur le changement de minute en plus du BroadcastReceiver système
@@ -748,10 +758,20 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun checkUpdatesIfDueOnResume() {
+        val cached = prefs.getPendingUpdateIfNewer(
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            currentVersionName = BuildConfig.VERSION_NAME
+        )
+        if (cached != null) {
+            appUpdateStatusFlow.value = cached
+        } else if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
+            appUpdateStatusFlow.value = AppUpdateStatus.Idle
+        }
+
         val source = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
         if (source.isBlank()) return
         val now = System.currentTimeMillis()
-        if (now - prefs.lastUpdateCheckAtMillis < UPDATE_CHECK_INTERVAL_MILLIS) return
+        if (now - prefs.lastUpdateCheckAtMillis < AppUpdateScheduler.UPDATE_CHECK_INTERVAL_MILLIS) return
         viewModelScope.launch {
             autoCheckForAppUpdatesIfDue()
         }
@@ -759,29 +779,45 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun autoCheckForAppUpdatesIfDue() {
         val source = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
-        if (source.isBlank()) return
+        if (source.isBlank()) {
+            prefs.clearPendingUpdate()
+            return
+        }
 
         val now = System.currentTimeMillis()
-        if (now - prefs.lastUpdateCheckAtMillis < UPDATE_CHECK_INTERVAL_MILLIS) return
+        if (now - prefs.lastUpdateCheckAtMillis < AppUpdateScheduler.UPDATE_CHECK_INTERVAL_MILLIS) return
         if (!isAutoUpdateCheckInFlight.compareAndSet(false, true)) return
 
         try {
-            prefs.lastUpdateCheckAtMillis = now
             val result = AppUpdateChecker.checkForUpdate(
                 rawSource = source,
                 currentVersionCode = BuildConfig.VERSION_CODE,
                 currentVersionName = BuildConfig.VERSION_NAME
             )
-            if (result is AppUpdateStatus.UpdateAvailable) {
-                appUpdateStatusFlow.value = result
-                if (prefs.lastNotifiedUpdateVersion != result.latestVersionName) {
-                    prefs.lastNotifiedUpdateVersion = result.latestVersionName
-                    NotificationHelper.showAppUpdateNotification(
-                        context = getApplication(),
-                        versionName = result.latestVersionName,
-                        downloadUrl = result.downloadUrl
-                    )
+            when (result) {
+                is AppUpdateStatus.UpdateAvailable -> {
+                    prefs.lastUpdateCheckAtMillis = now
+                    prefs.savePendingUpdate(result)
+                    appUpdateStatusFlow.value = result
+                    if (prefs.lastNotifiedUpdateVersion != result.latestVersionName) {
+                        prefs.lastNotifiedUpdateVersion = result.latestVersionName
+                        NotificationHelper.showAppUpdateNotification(
+                            context = getApplication(),
+                            versionName = result.latestVersionName,
+                            downloadUrl = result.downloadUrl
+                        )
+                    }
                 }
+
+                is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
+                    prefs.lastUpdateCheckAtMillis = now
+                    prefs.clearPendingUpdate()
+                    if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
+                        appUpdateStatusFlow.value = result
+                    }
+                }
+
+                else -> Unit
             }
         } finally {
             isAutoUpdateCheckInFlight.set(false)
@@ -799,10 +835,12 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             val builtIn = BuildConfig.DEFAULT_UPDATE_SOURCE.trim()
             prefs.updateSourceUrl = if (builtIn.isNotEmpty() && trimmed == builtIn) "" else trimmed
             settingsVersionFlow.value += 1
+            viewModelScope.launch(Dispatchers.IO) {
+                AppUpdateScheduler.ensureScheduled(getApplication(), forceUpdate = true)
+            }
         }
         prefs.dismissedUpdateVersion = ""
         val sourceToUse = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
-        prefs.lastUpdateCheckAtMillis = System.currentTimeMillis()
         appUpdateStatusFlow.value = AppUpdateStatus.Checking
         viewModelScope.launch {
             val result = AppUpdateChecker.checkForUpdate(
@@ -810,6 +848,19 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                 currentVersionCode = BuildConfig.VERSION_CODE,
                 currentVersionName = BuildConfig.VERSION_NAME
             )
+            when (result) {
+                is AppUpdateStatus.UpdateAvailable -> {
+                    prefs.lastUpdateCheckAtMillis = System.currentTimeMillis()
+                    prefs.savePendingUpdate(result)
+                }
+
+                is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
+                    prefs.lastUpdateCheckAtMillis = System.currentTimeMillis()
+                    prefs.clearPendingUpdate()
+                }
+
+                else -> Unit
+            }
             appUpdateStatusFlow.value = result
         }
     }
@@ -820,6 +871,5 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         const val TUTORIAL_TOTAL_STEPS = 5
-        private const val UPDATE_CHECK_INTERVAL_MILLIS = 48 * 60 * 60_000L
     }
 }

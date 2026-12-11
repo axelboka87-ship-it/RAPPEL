@@ -2,6 +2,8 @@ package com.example.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateStatus
 
 class RappelPreferences(context: Context) {
 
@@ -98,6 +100,54 @@ class RappelPreferences(context: Context) {
             prefs.edit().putString(KEY_LAST_NOTIFIED_UPDATE_VERSION, value.trim().take(64)).apply()
         }
 
+    fun savePendingUpdate(update: AppUpdateStatus.UpdateAvailable) {
+        prefs.edit()
+            .putString(KEY_CACHED_UPDATE_VERSION_NAME, update.latestVersionName.trim().take(64))
+            .putInt(KEY_CACHED_UPDATE_VERSION_CODE, update.latestVersionCode ?: -1)
+            .putString(KEY_CACHED_UPDATE_DOWNLOAD_URL, update.downloadUrl.trim().take(500))
+            .putString(KEY_CACHED_UPDATE_NOTES, update.releaseNotes.trim().take(1500))
+            .apply()
+    }
+
+    fun clearPendingUpdate() {
+        prefs.edit()
+            .remove(KEY_CACHED_UPDATE_VERSION_NAME)
+            .remove(KEY_CACHED_UPDATE_VERSION_CODE)
+            .remove(KEY_CACHED_UPDATE_DOWNLOAD_URL)
+            .remove(KEY_CACHED_UPDATE_NOTES)
+            .apply()
+    }
+
+    fun getPendingUpdateIfNewer(
+        currentVersionCode: Int,
+        currentVersionName: String
+    ): AppUpdateStatus.UpdateAvailable? {
+        val versionName = prefs.getString(KEY_CACHED_UPDATE_VERSION_NAME, "").orEmpty().trim()
+        val downloadUrl = prefs.getString(KEY_CACHED_UPDATE_DOWNLOAD_URL, "").orEmpty().trim()
+        if (versionName.isEmpty() || downloadUrl.isEmpty()) return null
+
+        val rawCode = prefs.getInt(KEY_CACHED_UPDATE_VERSION_CODE, -1)
+        val versionCode = rawCode.takeIf { it > 0 }
+        val notes = prefs.getString(KEY_CACHED_UPDATE_NOTES, "").orEmpty()
+
+        val stillNewer = AppUpdateChecker.isRemoteNewer(
+            remoteVersionCode = versionCode,
+            remoteVersionName = versionName,
+            currentVersionCode = currentVersionCode,
+            currentVersionName = currentVersionName
+        )
+        if (!stillNewer) {
+            clearPendingUpdate()
+            return null
+        }
+        return AppUpdateStatus.UpdateAvailable(
+            latestVersionName = versionName,
+            latestVersionCode = versionCode,
+            downloadUrl = downloadUrl,
+            releaseNotes = notes
+        )
+    }
+
     var gentleNotificationsEnabled: Boolean
         get() = prefs.getBoolean(KEY_GENTLE_NOTIFICATIONS_ENABLED, true)
         set(value) {
@@ -137,6 +187,10 @@ class RappelPreferences(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
         private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
         private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "last_notified_update_version"
+        private const val KEY_CACHED_UPDATE_VERSION_NAME = "cached_update_version_name"
+        private const val KEY_CACHED_UPDATE_VERSION_CODE = "cached_update_version_code"
+        private const val KEY_CACHED_UPDATE_DOWNLOAD_URL = "cached_update_download_url"
+        private const val KEY_CACHED_UPDATE_NOTES = "cached_update_notes"
         private const val KEY_GENTLE_NOTIFICATIONS_ENABLED = "gentle_notifications_enabled"
         private const val KEY_LAST_GENTLE_DIGEST_DAY = "last_gentle_digest_day"
         private const val KEY_LAST_GENTLE_SENT_AT = "last_gentle_sent_at"
