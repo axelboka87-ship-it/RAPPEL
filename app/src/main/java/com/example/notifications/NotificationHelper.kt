@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -492,6 +493,73 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).cancel(GENTLE_DIGEST_NOTIFICATION_ID)
     }
 
+    fun showAppUpdateNotification(
+        context: Context,
+        versionName: String,
+        downloadUrl: String
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannelExists(context)
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            UPDATE_AVAILABLE_REQUEST_CODE,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = "Mise à jour Rappel $versionName disponible"
+        val body = "Une nouvelle version est prête. Touchez pour télécharger sans perdre vos tâches."
+
+        val builder = NotificationCompat.Builder(context, GENTLE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notif_leaf_bell)
+            .apply {
+                val icon = getLargeIconBitmap(context)
+                if (icon != null) setLargeIcon(icon)
+            }
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(contentPendingIntent)
+
+        val trimmedUrl = downloadUrl.trim()
+        if (trimmedUrl.startsWith("https://", ignoreCase = true) ||
+            trimmedUrl.startsWith("http://", ignoreCase = true)
+        ) {
+            val downloadIntent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmedUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val downloadPendingIntent = PendingIntent.getActivity(
+                context,
+                UPDATE_DOWNLOAD_REQUEST_CODE,
+                downloadIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    0,
+                    "Télécharger",
+                    downloadPendingIntent
+                ).build()
+            )
+        }
+
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(UPDATE_AVAILABLE_NOTIFICATION_ID, builder.build())
+        } catch (_: SecurityException) {
+            // Permission refusée entre-temps
+        }
+    }
+
     private fun buildActionPendingIntent(
         context: Context,
         taskId: Long,
@@ -518,6 +586,9 @@ object NotificationHelper {
     const val MAX_SLOTS = TaskAlarmSlot.MAX_SLOTS_PER_TASK
     const val GENTLE_DIGEST_NOTIFICATION_ID = 701
     const val GENTLE_DIGEST_REQUEST_CODE = 701
+    const val UPDATE_AVAILABLE_NOTIFICATION_ID = 702
+    const val UPDATE_AVAILABLE_REQUEST_CODE = 702
+    const val UPDATE_DOWNLOAD_REQUEST_CODE = 703
 
     private const val BASE_OFFSET = 1000
     private const val TASK_STRIDE = 100

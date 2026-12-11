@@ -77,6 +77,27 @@ class RappelPreferences(context: Context) {
             prefs.edit().putString(KEY_UPDATE_SOURCE_URL, value.trim().take(300)).apply()
         }
 
+    fun effectiveUpdateSourceUrl(defaultSource: String): String =
+        updateSourceUrl.ifBlank { defaultSource.trim() }
+
+    var lastUpdateCheckAtMillis: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_AT, value).apply()
+        }
+
+    var dismissedUpdateVersion: String
+        get() = prefs.getString(KEY_DISMISSED_UPDATE_VERSION, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_DISMISSED_UPDATE_VERSION, value.trim().take(64)).apply()
+        }
+
+    var lastNotifiedUpdateVersion: String
+        get() = prefs.getString(KEY_LAST_NOTIFIED_UPDATE_VERSION, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_LAST_NOTIFIED_UPDATE_VERSION, value.trim().take(64)).apply()
+        }
+
     var gentleNotificationsEnabled: Boolean
         get() = prefs.getBoolean(KEY_GENTLE_NOTIFICATIONS_ENABLED, true)
         set(value) {
@@ -113,6 +134,9 @@ class RappelPreferences(context: Context) {
         private const val KEY_TUTORIAL_COMPLETED = "tutorial_completed"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_UPDATE_SOURCE_URL = "update_source_url"
+        private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
+        private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
+        private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "last_notified_update_version"
         private const val KEY_GENTLE_NOTIFICATIONS_ENABLED = "gentle_notifications_enabled"
         private const val KEY_LAST_GENTLE_DIGEST_DAY = "last_gentle_digest_day"
         private const val KEY_LAST_GENTLE_SENT_AT = "last_gentle_sent_at"

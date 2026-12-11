@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import com.example.ui.RappelUiState
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.TaskCard
 import com.example.ui.theme.rappelColors
+import com.example.update.AppUpdateStatus
 import java.util.Locale
 
 @Composable
@@ -64,6 +67,8 @@ fun TodayScreen(
     onOpenSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onCreateFirstTask: () -> Unit,
+    onDownloadUpdate: (String) -> Unit = {},
+    onDismissUpdate: (String) -> Unit = {},
     headerSpotlightModifier: Modifier = Modifier,
     settingsButtonModifier: Modifier = Modifier,
     firstCheckSpotlightModifier: Modifier = Modifier,
@@ -316,6 +321,16 @@ fun TodayScreen(
                 }
             }
 
+            state.bannerUpdateAvailable?.let { updateInfo ->
+                item(key = "home_update_banner") {
+                    UpdateAvailableBannerCard(
+                        update = updateInfo,
+                        onDownload = { onDownloadUpdate(updateInfo.downloadUrl) },
+                        onDismiss = { onDismissUpdate(updateInfo.latestVersionName) }
+                    )
+                }
+            }
+
             if (state.overdueTasks.isNotEmpty()) {
                 item(key = "section_overdue") {
                     SectionLabel(
@@ -513,5 +528,87 @@ private fun SectionLabel(
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = if (accentAmber) colors.overdueAmber else colors.textMuted
         )
+    }
+}
+
+@Composable
+private fun UpdateAvailableBannerCard(
+    update: AppUpdateStatus.UpdateAvailable,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = rappelColors
+    FrostedGlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_update_banner"),
+        shape = RoundedCornerShape(22.dp),
+        fillColor = colors.accentContainer,
+        borderColor = colors.accentPrimary.copy(alpha = 0.55f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                tint = colors.accentPrimary,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Mise à jour disponible · ${update.latestVersionName}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = update.releaseNotes.ifBlank {
+                        "Une nouvelle version de Rappel est prête. Vos tâches sont conservées."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onDownload,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentPrimary,
+                            contentColor = colors.onAccent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag("home_update_download_button")
+                    ) {
+                        Text(
+                            text = "Mettre à jour",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("home_update_dismiss_button")
+                    ) {
+                        Text(
+                            text = "Plus tard",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
+        }
     }
 }

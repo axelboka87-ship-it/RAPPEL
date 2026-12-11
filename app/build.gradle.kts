@@ -16,8 +16,18 @@ android {
     applicationId = "com.aistudio.rappel.vkmqrx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+    val ciVersionName = (project.findProperty("APP_VERSION_NAME") as? String)
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?: "1.0"
+    val defaultUpdateSource = ((project.findProperty("RAPPEL_UPDATE_SOURCE") as? String)
+      ?: System.getenv("RAPPEL_UPDATE_SOURCE")
+      ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+
+    versionCode = ciVersionCode
+    versionName = ciVersionName
+    buildConfigField("String", "DEFAULT_UPDATE_SOURCE", "\"$defaultUpdateSource\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

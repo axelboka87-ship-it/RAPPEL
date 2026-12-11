@@ -327,5 +327,23 @@ class RecurrenceEngineTest {
         """.trimIndent()
         val parsedCurrent = AppUpdateChecker.parseUpdateManifest(upToDateJson, 1, "1.0")
         assertTrue(parsedCurrent is AppUpdateStatus.UpToDate)
+
+        val draftGithubJson = """
+            {
+              "draft": true,
+              "tag_name": "v2.0.0",
+              "html_url": "https://github.com/phoenix/rappel/releases/tag/v2.0.0"
+            }
+        """.trimIndent()
+        assertTrue(AppUpdateChecker.parseUpdateManifest(draftGithubJson, 1, "1.0") is AppUpdateStatus.UpToDate)
+
+        val unsafeUrlJson = """
+            {
+              "versionCode": 3,
+              "versionName": "1.3.0",
+              "downloadUrl": "javascript:alert(1)"
+            }
+        """.trimIndent()
+        assertTrue(AppUpdateChecker.parseUpdateManifest(unsafeUrlJson, 1, "1.0") is AppUpdateStatus.UpToDate)
     }
 }

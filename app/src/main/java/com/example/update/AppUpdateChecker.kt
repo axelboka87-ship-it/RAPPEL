@@ -114,6 +114,8 @@ object AppUpdateChecker {
                 val downloadUrl = root.stringValue("downloadUrl")
                     .ifBlank { root.stringValue("apkUrl") }
                     .ifBlank { root.stringValue("url") }
+                    .takeIf { isValidWebUrl(it) }
+                    .orEmpty()
                 val notes = root.stringValue("releaseNotes")
                     .ifBlank { root.stringValue("notes") }
 
@@ -133,9 +135,20 @@ object AppUpdateChecker {
             }
 
             // Format 2 : GitHub Releases API (/releases/latest)
+            val isDraft = root["draft"] as? Boolean ?: false
+            if (isDraft) {
+                return@runCatching AppUpdateStatus.UpToDate(currentVersionName)
+            }
+
             val tagName = root.stringValue("tag_name").ifBlank { root.stringValue("name") }
             val htmlUrl = root.stringValue("html_url")
             val bodyNotes = root.stringValue("body").trim()
+            val bodyVersionCode = Regex("versionCode\\s*:?\\s*(\\d+)", RegexOption.IGNORE_CASE)
+                .find(bodyNotes)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 }
 
             var apkDownloadUrl = ""
             val assets = root["assets"] as? List<*>
@@ -144,19 +157,24 @@ object AppUpdateChecker {
                     val asset = item as? Map<*, *> ?: continue
                     val assetName = asset["name"] as? String ?: ""
                     val browserUrl = asset["browser_download_url"] as? String ?: ""
-                    if (assetName.endsWith(".apk", ignoreCase = true) && browserUrl.isNotBlank()) {
+                    if (assetName.endsWith(".apk", ignoreCase = true) && isValidWebUrl(browserUrl)) {
                         apkDownloadUrl = browserUrl
                         break
                     }
                 }
             }
-            val finalUrl = apkDownloadUrl.ifBlank { htmlUrl }
+            val finalUrl = apkDownloadUrl.ifBlank {
+                htmlUrl.takeIf { isValidWebUrl(it) }.orEmpty()
+            }
             val cleanRemoteVersion = tagName.ifBlank { return@runCatching AppUpdateStatus.UpToDate(currentVersionName) }
 
-            if (compareVersionStrings(cleanRemoteVersion, currentVersionName) > 0 && finalUrl.isNotBlank()) {
+            val hasNewerCode = bodyVersionCode != null && bodyVersionCode > currentVersionCode
+            val hasNewerTag = compareVersionStrings(cleanRemoteVersion, currentVersionName) > 0
+
+            if ((hasNewerCode || hasNewerTag) && finalUrl.isNotBlank()) {
                 AppUpdateStatus.UpdateAvailable(
                     latestVersionName = cleanRemoteVersion,
-                    latestVersionCode = null,
+                    latestVersionCode = bodyVersionCode,
                     downloadUrl = finalUrl,
                     releaseNotes = bodyNotes
                 )
@@ -166,6 +184,12 @@ object AppUpdateChecker {
         }.getOrElse {
             AppUpdateStatus.Error("Format de mise à jour non reconnu.")
         }
+    }
+
+    private fun isValidWebUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        return trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
     }
 
     internal fun compareVersionStrings(remote: String, current: String): Int {

@@ -794,7 +794,11 @@ private fun SettingsUpdateContent(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Compatible avec les copies reçues via Xender : la mise à jour conserve vos tâches et réglages.",
+                    text = if (state.isUpdateSourceFromDefault) {
+                        "Canal officiel intégré activé : vérification automatique tous les 2 jours (compatible Xender sans perte de tâches)."
+                    } else {
+                        "Vérification automatique tous les 2 jours · Compatible avec les copies reçues via Xender sans perte de tâches."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
@@ -890,7 +894,7 @@ private fun SettingsUpdateContent(
                     borderColor = colors.glassBorderSubtle
                 ) {
                     Text(
-                        text = "Renseignez un dépôt GitHub (utilisateur/depot) ou une URL JSON ci-dessus pour rechercher une nouvelle version.",
+                        text = "Renseignez votre dépôt GitHub (utilisateur/depot) ou publiez depuis GitHub Releases pour que chaque téléphone installé reçoive automatiquement les nouvelles versions.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(16.dp)

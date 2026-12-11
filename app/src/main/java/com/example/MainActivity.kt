@@ -196,6 +196,7 @@ fun RappelApp(
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshSystemStatus()
+                viewModel.checkUpdatesIfDueOnResume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
@@ -304,6 +305,12 @@ fun RappelApp(
                                     }
                                 },
                                 onCreateFirstTask = viewModel::openCreateEditor,
+                                onDownloadUpdate = { url ->
+                                    if (!onOpenUpdateDownload(url)) {
+                                        viewModel.showSnackbarMessage("Impossible d'ouvrir le lien de téléchargement.")
+                                    }
+                                },
+                                onDismissUpdate = viewModel::dismissUpdateBanner,
                                 headerSpotlightModifier = Modifier.onGloballyPositioned { coords ->
                                     tutorialTargets[TutorialTargetKey.HEADER_CLOCK] = coords.boundsInRoot()
                                 },
