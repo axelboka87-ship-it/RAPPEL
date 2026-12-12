@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +64,8 @@ import com.example.ui.AllTasksFilter
 import com.example.ui.RappelUiState
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.TaskCard
+import com.example.ui.components.UpdateAvailableBannerCard
+import com.example.ui.components.rememberCachedSmallIconBitmap
 import com.example.ui.theme.rappelColors
 
 @Composable
@@ -78,6 +81,11 @@ fun AllTasksScreen(
     onDeleteTask: (Long) -> Unit,
     onClearCompleted: () -> Unit,
     onOpenSettings: () -> Unit,
+    onStartUpdate: () -> Unit = {},
+    onOpenUnknownSourcesSettings: () -> Unit = {},
+    onInstallReadyApk: (String, String) -> Unit = { _, _ -> },
+    onOpenBrowserFallback: (String) -> Unit = {},
+    onDismissUpdate: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = rappelColors
@@ -146,6 +154,9 @@ fun AllTasksScreen(
         }
     }
 
+    val listState = rememberLazyListState()
+    val headerBadgeBitmap = rememberCachedSmallIconBitmap(resId = R.drawable.ic_launcher_user_art)
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val horizontalPad = when {
             maxWidth < 360.dp -> 16.dp
@@ -154,6 +165,7 @@ fun AllTasksScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = horizontalPad,
@@ -174,15 +186,22 @@ fun AllTasksScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_launcher_user_art),
-                                contentDescription = "Icône Rappel",
-                                contentScale = ContentScale.Crop,
+                            Box(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.accentContainer)
                                     .border(1.dp, colors.glassBorder, RoundedCornerShape(10.dp))
-                            )
+                            ) {
+                                headerBadgeBitmap?.let { badge ->
+                                    Image(
+                                        bitmap = badge,
+                                        contentDescription = "Icône Rappel",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
                             Column {
                                 Text(
                                     text = "MES TÂCHES",
@@ -448,6 +467,21 @@ fun AllTasksScreen(
                             }
                         }
                     }
+                }
+            }
+
+            state.bannerUpdateAvailable?.let { updateInfo ->
+                item(key = "all_update_banner") {
+                    UpdateAvailableBannerCard(
+                        update = updateInfo,
+                        downloadState = state.updateDownloadState,
+                        onStartUpdate = onStartUpdate,
+                        onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                        onInstallReadyApk = onInstallReadyApk,
+                        onOpenBrowserFallback = onOpenBrowserFallback,
+                        onDismiss = { onDismissUpdate(updateInfo.latestVersionName) },
+                        bannerTestTag = "all_update_banner"
+                    )
                 }
             }
 

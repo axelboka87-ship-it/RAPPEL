@@ -58,6 +58,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -108,6 +109,7 @@ import com.example.ui.components.BlurIntensity
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.theme.rappelColors
 import com.example.update.AppUpdateStatus
+import com.example.update.UpdateDownloadState
 
 private enum class SettingsSection(val title: String) {
     ROOT("Paramètres"),
@@ -115,13 +117,14 @@ private enum class SettingsSection(val title: String) {
     AMBIANCE_SOUND("Ambiance & Son"),
     RELANCES("Relances & Horaires"),
     SHARE_CONTACT("Partager & Contacter"),
-    UPDATE("Mise à jour en ligne")
+    UPDATE("Mises à jour")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     state: RappelUiState,
+    initialOpenUpdate: Boolean = false,
     onDismiss: () -> Unit,
     onSelectBackground: (AppBackground) -> Unit,
     onSelectBlurIntensity: (BlurIntensity) -> Unit,
@@ -131,6 +134,8 @@ fun SettingsSheet(
     onSetDefaultAutoRelance: (Boolean) -> Unit,
     onSetMorningHour: (Int) -> Unit,
     onSetGentleNotifications: (Boolean) -> Unit,
+    onSetUpcomingWindowHours: (Int) -> Unit,
+    onSetUpcomingIntervalMinutes: (Int) -> Unit,
     onSetUserName: (String) -> Unit,
     onReplayTutorial: () -> Unit,
     onShareApp: () -> Unit,
@@ -138,7 +143,10 @@ fun SettingsSheet(
     onOpenNotificationSettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenFullScreenAlarmSettings: () -> Unit,
-    onCheckForUpdates: (String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdate: (AppUpdateStatus.UpdateAvailable) -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
+    onInstallReadyApk: (String, String) -> Unit,
     onOpenUpdateDownload: (String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -146,7 +154,9 @@ fun SettingsSheet(
     val colors = rappelColors
     val previewPlayer = remember { SoundPreviewPlayer() }
     var playingSoundId by remember { mutableStateOf<String?>(null) }
-    var section by remember { mutableStateOf(SettingsSection.ROOT) }
+    var section by remember(initialOpenUpdate) {
+        mutableStateOf(if (initialOpenUpdate) SettingsSection.UPDATE else SettingsSection.ROOT)
+    }
 
     DisposableEffect(Unit) {
         onDispose { previewPlayer.stop() }
@@ -155,11 +165,7 @@ fun SettingsSheet(
     BackHandler(enabled = section != SettingsSection.ROOT) {
         previewPlayer.stop()
         playingSoundId = null
-        section = if (section == SettingsSection.UPDATE) {
-            SettingsSection.SHARE_CONTACT
-        } else {
-            SettingsSection.ROOT
-        }
+        section = SettingsSection.ROOT
     }
 
     ModalBottomSheet(
@@ -200,14 +206,10 @@ fun SettingsSheet(
                         onClick = {
                             previewPlayer.stop()
                             playingSoundId = null
-                            section = if (section == SettingsSection.UPDATE) {
-                                SettingsSection.SHARE_CONTACT
-                            } else {
-                                SettingsSection.ROOT
-                            }
+                            section = SettingsSection.ROOT
                         },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("settings_back_button")
                     ) {
                         Icon(
@@ -226,7 +228,11 @@ fun SettingsSheet(
 
             AnimatedContent(
                 targetState = section,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    androidx.compose.animation.core.tween<Float>(140).let { spec ->
+                        fadeIn(spec) togetherWith fadeOut(spec)
+                    }
+                },
                 label = "settings_section_transition"
             ) { currentSection ->
                 when (currentSection) {
@@ -275,6 +281,8 @@ fun SettingsSheet(
                             onSetDefaultAutoRelance = onSetDefaultAutoRelance,
                             onSetMorningHour = onSetMorningHour,
                             onSetGentleNotifications = onSetGentleNotifications,
+                            onSetUpcomingWindowHours = onSetUpcomingWindowHours,
+                            onSetUpcomingIntervalMinutes = onSetUpcomingIntervalMinutes,
                             onSaved = { section = SettingsSection.ROOT }
                         )
                     }
@@ -283,7 +291,6 @@ fun SettingsSheet(
                         SettingsShareAndContactContent(
                             onShareApp = onShareApp,
                             onContactWhatsApp = onContactWhatsApp,
-                            onOpenUpdateSection = { section = SettingsSection.UPDATE },
                             onReplayTutorial = onReplayTutorial
                         )
                     }
@@ -292,6 +299,9 @@ fun SettingsSheet(
                         SettingsUpdateContent(
                             state = state,
                             onCheckForUpdates = onCheckForUpdates,
+                            onStartUpdate = onStartUpdate,
+                            onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                            onInstallReadyApk = onInstallReadyApk,
                             onOpenUpdateDownload = onOpenUpdateDownload
                         )
                     }
@@ -341,15 +351,33 @@ private fun SettingsRootContent(
         SettingsCategoryRow(
             icon = Icons.Outlined.Repeat,
             title = "Relances & Horaires",
-            subtitle = "${state.autoRelanceIntervalMinutes} min · Max ${state.maxRelanceCount} · ${String.format(Locale.FRENCH, "%02d:00", state.morningReminderHour)}",
+            subtitle = if (state.gentleNotificationsEnabled) {
+                "Relances ${state.autoRelanceIntervalMinutes} min · Pré-rappels toutes les ${state.upcomingReminderIntervalMinutes} min (${state.upcomingReminderWindowHours} h avant)"
+            } else {
+                "${state.autoRelanceIntervalMinutes} min · Max ${state.maxRelanceCount} · ${String.format(Locale.FRENCH, "%02d:00", state.morningReminderHour)}"
+            },
             onClick = { onNavigate(SettingsSection.RELANCES) },
             modifier = Modifier.testTag("settings_nav_relances")
+        )
+
+        val availableUpdate = state.appUpdateStatus as? AppUpdateStatus.UpdateAvailable
+        SettingsCategoryRow(
+            icon = Icons.Outlined.SystemUpdate,
+            title = "Mises à jour",
+            subtitle = if (availableUpdate != null) {
+                "Nouvelle version ${availableUpdate.latestVersionName} prête à installer"
+            } else {
+                "Rappel v${BuildConfig.VERSION_NAME} · Vérification auto active"
+            },
+            highlightSubtitle = availableUpdate != null,
+            onClick = { onNavigate(SettingsSection.UPDATE) },
+            modifier = Modifier.testTag("settings_open_update")
         )
 
         SettingsCategoryRow(
             icon = Icons.Outlined.Share,
             title = "Partager & Contacter",
-            subtitle = "Partage · WhatsApp · Mise à jour · Tutoriel",
+            subtitle = "Partage · WhatsApp · Tutoriel",
             onClick = { onNavigate(SettingsSection.SHARE_CONTACT) },
             modifier = Modifier.testTag("settings_nav_share_contact")
         )
@@ -706,7 +734,6 @@ private fun SettingsAmbianceAndSoundContent(
 private fun SettingsShareAndContactContent(
     onShareApp: () -> Unit,
     onContactWhatsApp: () -> Unit,
-    onOpenUpdateSection: () -> Unit,
     onReplayTutorial: () -> Unit
 ) {
     Column(
@@ -721,14 +748,6 @@ private fun SettingsShareAndContactContent(
             subtitle = "Envoyez Rappel à un proche ou par Xender.",
             onClick = onShareApp,
             modifier = Modifier.testTag("settings_share_app")
-        )
-
-        SettingsCategoryRow(
-            icon = Icons.Outlined.SystemUpdate,
-            title = "Mise à jour de l'application",
-            subtitle = "Version ${BuildConfig.VERSION_NAME} · Vérifier via Internet",
-            onClick = onOpenUpdateSection,
-            modifier = Modifier.testTag("settings_open_update")
         )
 
         SettingsCategoryRow(
@@ -754,151 +773,314 @@ private fun SettingsShareAndContactContent(
 @Composable
 private fun SettingsUpdateContent(
     state: RappelUiState,
-    onCheckForUpdates: (String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdate: (AppUpdateStatus.UpdateAvailable) -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
+    onInstallReadyApk: (String, String) -> Unit,
     onOpenUpdateDownload: (String) -> Unit
 ) {
     val colors = rappelColors
-    val focusManager = LocalFocusManager.current
-    var draftSource by remember {
-        mutableStateOf(state.updateSourceUrl)
-    }
+    val context = LocalContext.current
     val status = state.appUpdateStatus
+    val downloadState = state.updateDownloadState
     val isChecking = status is AppUpdateStatus.Checking
+    val isUpdateAvailable = status is AppUpdateStatus.UpdateAvailable
+
+    val appBadgeBitmap = remember(context) {
+        loadCachedAppBadgeBitmap(context.applicationContext)
+    }
+
+    val lastCheckedLabel = remember(state.lastUpdateCheckAtMillis, state.dayStartMillis) {
+        if (state.lastUpdateCheckAtMillis > 0L) {
+            "Dernière vérification · ${
+                com.example.domain.FrenchDateFormatter.formatDueSummary(
+                    state.lastUpdateCheckAtMillis,
+                    state.lastUpdateCheckAtMillis
+                )
+            }"
+        } else {
+            "Vérification automatique toutes les 2 heures"
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .imePadding()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Carte d'état épurée : icône, version installée et statut lisible
         FrostedGlassSurface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(22.dp),
             fillColor = colors.glassCardFill,
             borderColor = colors.glassBorderSubtle
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = "VERSION INSTALLÉE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.accentPrimary
-                )
-                Text(
-                    text = "Rappel v${BuildConfig.VERSION_NAME} · BY PHOENIX",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = if (state.isUpdateSourceFromDefault) {
-                        "Canal officiel intégré activé : vérification automatique toutes les 2 heures, même application fermée (Wi-Fi et données mobiles, sans perte de tâches)."
-                    } else {
-                        "Vérification automatique toutes les 2 heures, même application fermée (Wi-Fi et données mobiles) · Compatible Xender sans perte de tâches."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "SOURCE DES MISES À JOUR (GITHUB OU JSON)",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary
-            )
-            OutlinedTextField(
-                value = draftSource,
-                onValueChange = { raw ->
-                    if (raw.length <= 300) {
-                        draftSource = raw
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (appBadgeBitmap != null) {
+                        Image(
+                            bitmap = appBadgeBitmap,
+                            contentDescription = "Icône Rappel",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, colors.glassBorder, RoundedCornerShape(14.dp))
+                        )
                     }
-                },
-                label = { Text("Dépôt GitHub ou lien JSON") },
-                placeholder = { Text("Ex. phoenix/rappel ou https://.../update.json") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        onCheckForUpdates(draftSource.trim())
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rappel",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Version ${BuildConfig.VERSION_NAME} · BY PHOENIX",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary
+                        )
                     }
-                ),
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.accentPrimary,
-                    unfocusedBorderColor = colors.glassBorder,
-                    focusedTextColor = colors.textPrimary,
-                    unfocusedTextColor = colors.textPrimary,
-                    focusedLabelColor = colors.accentPrimary,
-                    unfocusedLabelColor = colors.textSecondary,
-                    cursorColor = colors.accentPrimary,
-                    focusedContainerColor = colors.glassCardFill,
-                    unfocusedContainerColor = colors.glassCardFill
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("update_source_input")
-            )
-        }
+                    val pillText = when {
+                        isChecking -> "Recherche..."
+                        isUpdateAvailable -> "Nouvelle"
+                        else -> "À jour"
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isUpdateAvailable) colors.accentPrimary else colors.accentContainer,
+                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = pillText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isUpdateAvailable) colors.onAccent else colors.accentPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
 
-        Button(
-            onClick = {
-                focusManager.clearFocus()
-                onCheckForUpdates(draftSource.trim())
-            },
-            enabled = !isChecking,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.accentPrimary,
-                contentColor = colors.onAccent
-            ),
-            contentPadding = PaddingValues(vertical = 15.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("check_updates_button")
-        ) {
-            if (isChecking) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = colors.onAccent,
-                    strokeWidth = 2.dp
+                androidx.compose.material3.HorizontalDivider(
+                    thickness = 1.dp,
+                    color = colors.glassBorderSubtle
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Vérification en cours...",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            } else {
-                Text(
-                    text = "Vérifier les mises à jour",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Alertes automatiques activées",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Dès qu'une nouvelle version est publiée, une notification avec un bouton « Mettre à jour » vous prévient automatiquement.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = lastCheckedLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textMuted
+                    )
+                }
             }
         }
 
         when (status) {
-            AppUpdateStatus.Idle, AppUpdateStatus.Checking -> Unit
-
-            AppUpdateStatus.SourceNotConfigured -> {
+            is AppUpdateStatus.UpdateAvailable -> {
                 FrostedGlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    fillColor = colors.glassCardFill,
-                    borderColor = colors.glassBorderSubtle
+                    shape = RoundedCornerShape(22.dp),
+                    fillColor = colors.accentContainer,
+                    borderColor = colors.accentPrimary.copy(alpha = 0.75f)
                 ) {
-                    Text(
-                        text = "Renseignez votre dépôt GitHub (utilisateur/depot) ou publiez depuis GitHub Releases pour que chaque téléphone installé reçoive automatiquement les nouvelles versions.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "NOUVELLE VERSION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accentPrimary
+                            )
+                            Text(
+                                text = status.latestVersionName,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.accentPrimary
+                            )
+                        }
+
+                        Text(
+                            text = status.releaseNotes.ifBlank {
+                                "Améliorations de fluidité et de fiabilité. Vos tâches et réglages restent intacts."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textPrimary,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        when (downloadState) {
+                            is UpdateDownloadState.Downloading -> {
+                                val pct = downloadState.progressPercent
+                                Text(
+                                    text = if (pct != null) {
+                                        "Téléchargement en cours… $pct %"
+                                    } else {
+                                        "Téléchargement de la mise à jour…"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.textPrimary
+                                )
+                                if (pct != null) {
+                                    LinearProgressIndicator(
+                                        progress = { (pct / 100f).coerceIn(0f, 1f) },
+                                        color = colors.accentPrimary,
+                                        trackColor = colors.glassPillFill,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(CircleShape)
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        color = colors.accentPrimary,
+                                        trackColor = colors.glassPillFill,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(CircleShape)
+                                    )
+                                }
+                            }
+
+                            is UpdateDownloadState.NeedsInstallPermission -> {
+                                Text(
+                                    text = "Téléchargement terminé ! Autorisez Rappel une seule fois à installer cette mise à jour.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                                Button(
+                                    onClick = onOpenUnknownSourcesSettings,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentPrimary,
+                                        contentColor = colors.onAccent
+                                    ),
+                                    contentPadding = PaddingValues(vertical = 15.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_install_permission_button")
+                                ) {
+                                    Text(
+                                        text = "Autoriser et installer",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+
+                            is UpdateDownloadState.ReadyToInstall -> {
+                                Button(
+                                    onClick = {
+                                        onInstallReadyApk(
+                                            downloadState.apkFilePath,
+                                            downloadState.versionName
+                                        )
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentPrimary,
+                                        contentColor = colors.onAccent
+                                    ),
+                                    contentPadding = PaddingValues(vertical = 15.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_install_ready_button")
+                                ) {
+                                    Text(
+                                        text = "Installer maintenant",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+
+                            is UpdateDownloadState.Error -> {
+                                Text(
+                                    text = downloadState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.overdueAmber
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { onStartUpdate(status) },
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.accentPrimary,
+                                            contentColor = colors.onAccent
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Réessayer",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onOpenUpdateDownload(downloadState.fallbackUrl) }
+                                    ) {
+                                        Text(
+                                            text = "Navigateur",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+
+                            UpdateDownloadState.Idle -> {
+                                Button(
+                                    onClick = { onStartUpdate(status) },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentPrimary,
+                                        contentColor = colors.onAccent
+                                    ),
+                                    contentPadding = PaddingValues(vertical = 15.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("download_update_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Mettre à jour maintenant",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -906,7 +1088,7 @@ private fun SettingsUpdateContent(
                 FrostedGlassSurface(
                     shape = RoundedCornerShape(18.dp),
                     fillColor = colors.accentContainer,
-                    borderColor = colors.accentPrimary.copy(alpha = 0.55f)
+                    borderColor = colors.accentPrimary.copy(alpha = 0.45f)
                 ) {
                     Row(
                         modifier = Modifier
@@ -921,63 +1103,10 @@ private fun SettingsUpdateContent(
                             tint = colors.accentPrimary
                         )
                         Text(
-                            text = "Votre application (v${status.currentVersionName}) est déjà à jour.",
+                            text = "Vous utilisez déjà la dernière version de Rappel (v${status.currentVersionName}).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textPrimary
                         )
-                    }
-                }
-            }
-
-            is AppUpdateStatus.UpdateAvailable -> {
-                FrostedGlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    fillColor = colors.accentContainer,
-                    borderColor = colors.accentPrimary
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Nouvelle version disponible : ${status.latestVersionName}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.accentPrimary
-                        )
-                        if (status.releaseNotes.isNotBlank()) {
-                            Text(
-                                text = status.releaseNotes,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary,
-                                maxLines = 5,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Button(
-                            onClick = { onOpenUpdateDownload(status.downloadUrl) },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accentPrimary,
-                                contentColor = colors.onAccent
-                            ),
-                            contentPadding = PaddingValues(vertical = 14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("download_update_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Télécharger la mise à jour",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
                     }
                 }
             }
@@ -986,13 +1115,65 @@ private fun SettingsUpdateContent(
                 FrostedGlassSurface(
                     shape = RoundedCornerShape(18.dp),
                     fillColor = colors.overdueContainer,
-                    borderColor = colors.overdueAmber.copy(alpha = 0.55f)
+                    borderColor = colors.overdueAmber.copy(alpha = 0.45f)
                 ) {
                     Text(
                         text = status.message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.overdueAmber,
                         modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+
+            AppUpdateStatus.Idle,
+            AppUpdateStatus.Checking,
+            AppUpdateStatus.SourceNotConfigured -> Unit
+        }
+
+        if (isUpdateAvailable) {
+            TextButton(
+                onClick = onCheckForUpdates,
+                enabled = !isChecking && downloadState !is UpdateDownloadState.Downloading,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .testTag("check_updates_button")
+            ) {
+                Text(
+                    text = "Vérifier à nouveau",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary
+                )
+            }
+        } else {
+            Button(
+                onClick = onCheckForUpdates,
+                enabled = !isChecking && downloadState !is UpdateDownloadState.Downloading,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accentPrimary,
+                    contentColor = colors.onAccent
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("check_updates_button")
+            ) {
+                if (isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = colors.onAccent,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Recherche en cours…",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                } else {
+                    Text(
+                        text = "Rechercher une mise à jour",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -1010,17 +1191,25 @@ private fun SettingsRelancesContent(
     onSetDefaultAutoRelance: (Boolean) -> Unit,
     onSetMorningHour: (Int) -> Unit,
     onSetGentleNotifications: (Boolean) -> Unit,
+    onSetUpcomingWindowHours: (Int) -> Unit,
+    onSetUpcomingIntervalMinutes: (Int) -> Unit,
     onSaved: () -> Unit
 ) {
     val colors = rappelColors
-    var intervalInput by remember {
+    var intervalInput by remember(state.autoRelanceIntervalMinutes) {
         mutableStateOf(state.autoRelanceIntervalMinutes.toString())
     }
-    var maxCountInput by remember {
+    var maxCountInput by remember(state.maxRelanceCount) {
         mutableStateOf(state.maxRelanceCount.toString())
     }
-    var morningHourInput by remember {
+    var morningHourInput by remember(state.morningReminderHour) {
         mutableStateOf(state.morningReminderHour.toString())
+    }
+    var upcomingWindowInput by remember(state.upcomingReminderWindowHours) {
+        mutableStateOf(state.upcomingReminderWindowHours.toString())
+    }
+    var upcomingIntervalInput by remember(state.upcomingReminderIntervalMinutes) {
+        mutableStateOf(state.upcomingReminderIntervalMinutes.toString())
     }
 
     val parsedInterval = intervalInput.toIntOrNull()
@@ -1033,6 +1222,18 @@ private fun SettingsRelancesContent(
 
     val parsedMorning = morningHourInput.toIntOrNull()
     val morningValid = parsedMorning != null && parsedMorning in 0..23
+
+    val parsedUpcomingWindow = upcomingWindowInput.toIntOrNull()
+    val upcomingWindowValid = !state.gentleNotificationsEnabled || (
+        parsedUpcomingWindow != null &&
+            parsedUpcomingWindow in RappelPreferences.MIN_UPCOMING_WINDOW_HOURS..RappelPreferences.MAX_UPCOMING_WINDOW_HOURS
+        )
+
+    val parsedUpcomingInterval = upcomingIntervalInput.toIntOrNull()
+    val upcomingIntervalValid = !state.gentleNotificationsEnabled || (
+        parsedUpcomingInterval != null &&
+            parsedUpcomingInterval in RappelPreferences.MIN_UPCOMING_INTERVAL_MINUTES..RappelPreferences.MAX_UPCOMING_INTERVAL_MINUTES
+        )
 
     Column(
         modifier = Modifier
@@ -1093,12 +1294,12 @@ private fun SettingsRelancesContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Notifications douces occasionnelles",
+                        text = "Rappels préventifs & résumé du matin",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Résumé doux du jour et pré-rappel discret · Canal séparé sans alarme",
+                        text = "Prévient régulièrement avant chaque échéance selon vos réglages, sans alarme en boucle",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -1115,6 +1316,107 @@ private fun SettingsRelancesContent(
                     ),
                     modifier = Modifier.testTag("gentle_notifications_switch")
                 )
+            }
+        }
+
+        if (state.gentleNotificationsEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "DÉBUT DES RAPPELS PRÉVENTIFS (2 À 48 H AVANT)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary
+                )
+                OutlinedTextField(
+                    value = upcomingWindowInput,
+                    onValueChange = { raw ->
+                        upcomingWindowInput = raw.filter { it.isDigit() }.take(2)
+                    },
+                    label = { Text("Commencer avant l'échéance (2 à 48 h)") },
+                    suffix = { Text("h avant", color = colors.textSecondary) },
+                    isError = !upcomingWindowValid,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentPrimary,
+                        unfocusedBorderColor = colors.glassBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedLabelColor = colors.accentPrimary,
+                        unfocusedLabelColor = colors.textSecondary,
+                        cursorColor = colors.accentPrimary,
+                        focusedContainerColor = colors.glassCardFill,
+                        unfocusedContainerColor = colors.glassCardFill
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("upcoming_window_hours_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(2, 6, 12, 24, 48).forEach { hours ->
+                        QuickValueChip(
+                            label = "${hours}h",
+                            selected = upcomingWindowInput == hours.toString(),
+                            onClick = { upcomingWindowInput = hours.toString() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "FRÉQUENCE AVANT L'ÉCHÉANCE (5 À 240 MIN)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary
+                )
+                OutlinedTextField(
+                    value = upcomingIntervalInput,
+                    onValueChange = { raw ->
+                        upcomingIntervalInput = raw.filter { it.isDigit() }.take(3)
+                    },
+                    label = { Text("Répéter toutes les (5 à 240 min)") },
+                    suffix = { Text("min", color = colors.textSecondary) },
+                    isError = !upcomingIntervalValid,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentPrimary,
+                        unfocusedBorderColor = colors.glassBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedLabelColor = colors.accentPrimary,
+                        unfocusedLabelColor = colors.textSecondary,
+                        cursorColor = colors.accentPrimary,
+                        focusedContainerColor = colors.glassCardFill,
+                        unfocusedContainerColor = colors.glassCardFill
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("upcoming_interval_minutes_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        15 to "15 min",
+                        30 to "30 min",
+                        60 to "1 h",
+                        120 to "2 h"
+                    ).forEach { (mins, label) ->
+                        QuickValueChip(
+                            label = label,
+                            selected = upcomingIntervalInput == mins.toString(),
+                            onClick = { upcomingIntervalInput = mins.toString() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -1273,9 +1575,17 @@ private fun SettingsRelancesContent(
                 if (morningValid && parsedMorning != null) {
                     onSetMorningHour(parsedMorning)
                 }
+                if (state.gentleNotificationsEnabled) {
+                    if (upcomingWindowValid && parsedUpcomingWindow != null) {
+                        onSetUpcomingWindowHours(parsedUpcomingWindow)
+                    }
+                    if (upcomingIntervalValid && parsedUpcomingInterval != null) {
+                        onSetUpcomingIntervalMinutes(parsedUpcomingInterval)
+                    }
+                }
                 onSaved()
             },
-            enabled = intervalValid && maxCountValid && morningValid,
+            enabled = intervalValid && maxCountValid && morningValid && upcomingWindowValid && upcomingIntervalValid,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accentPrimary,
@@ -1302,7 +1612,8 @@ private fun SettingsCategoryRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightSubtitle: Boolean = false
 ) {
     val colors = rappelColors
     FrostedGlassSurface(
@@ -1311,8 +1622,8 @@ private fun SettingsCategoryRow(
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        fillColor = colors.glassCardFill,
-        borderColor = colors.glassBorderSubtle
+        fillColor = if (highlightSubtitle) colors.accentContainer else colors.glassCardFill,
+        borderColor = if (highlightSubtitle) colors.accentPrimary.copy(alpha = 0.55f) else colors.glassBorderSubtle
     ) {
         Row(
             modifier = Modifier
@@ -1325,13 +1636,13 @@ private fun SettingsCategoryRow(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(colors.accentContainer),
+                    .background(if (highlightSubtitle) colors.accentPrimary else colors.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = colors.accentPrimary,
+                    tint = if (highlightSubtitle) colors.onAccent else colors.accentPrimary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -1343,8 +1654,11 @@ private fun SettingsCategoryRow(
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = colors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = if (highlightSubtitle) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = if (highlightSubtitle) colors.accentPrimary else colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1352,7 +1666,7 @@ private fun SettingsCategoryRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = colors.textMuted,
+                tint = if (highlightSubtitle) colors.accentPrimary else colors.textMuted,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -1420,7 +1734,7 @@ private fun QuickValueChip(
     val colors = rappelColors
     Surface(
         modifier = modifier
-            .height(40.dp)
+            .height(48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
@@ -1438,6 +1752,22 @@ private fun QuickValueChip(
 }
 
 private val backgroundThumbnailCache = LruCache<Int, ImageBitmap>(12)
+
+@Volatile
+private var cachedAppBadgeBitmap: ImageBitmap? = null
+
+private fun loadCachedAppBadgeBitmap(context: Context): ImageBitmap? {
+    cachedAppBadgeBitmap?.let { return it }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = 4
+    }
+    val bitmap = runCatching {
+        BitmapFactory.decodeResource(context.resources, com.example.R.drawable.ic_launcher_user_art, options)
+    }.getOrNull() ?: return null
+    val image = bitmap.asImageBitmap()
+    cachedAppBadgeBitmap = image
+    return image
+}
 
 private fun loadDownsampledThumbnail(context: Context, resId: Int): ImageBitmap? {
     backgroundThumbnailCache.get(resId)?.let { return it }

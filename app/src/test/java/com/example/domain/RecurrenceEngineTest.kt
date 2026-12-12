@@ -285,11 +285,11 @@ class RecurrenceEngineTest {
     @Test
     fun appUpdateChecker_normalizesUrlsAndParsesGithubAndCustomManifests() {
         assertEquals(
-            "https://api.github.com/repos/phoenix/rappel/releases/latest",
+            "https://github.com/phoenix/rappel/releases/latest/download/update.json",
             AppUpdateChecker.normalizeUpdateSourceUrl("phoenix/rappel")
         )
         assertEquals(
-            "https://api.github.com/repos/phoenix/rappel/releases/latest",
+            "https://github.com/phoenix/rappel/releases/latest/download/update.json",
             AppUpdateChecker.normalizeUpdateSourceUrl("https://github.com/phoenix/rappel")
         )
         assertEquals(

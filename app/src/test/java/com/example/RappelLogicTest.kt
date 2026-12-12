@@ -1,0 +1,316 @@
+package com.example
+
+import com.example.data.model.TaskAlarmSlot
+import com.example.data.model.TaskEntity
+import com.example.data.model.TaskType
+import com.example.notifications.GentleNotificationPlanner
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateInstaller
+import com.example.update.AppUpdateStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
+
+class RappelLogicTest {
+
+    private val utc: TimeZone = TimeZone.getTimeZone("UTC")
+
+    private fun millis(year: Int, monthZeroBased: Int, day: Int, hour: Int, minute: Int): Long {
+        return Calendar.getInstance(utc).apply {
+            clear()
+            set(year, monthZeroBased, day, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    @Test
+    fun regularPreReminderTicks_anchorBackwardAndRespectWindowAndInterval() {
+        val trigger = millis(2026, Calendar.DECEMBER, 10, 18, 0)
+        val now = millis(2026, Calendar.DECEMBER, 10, 11, 30)
+
+        // Fenêtre 6 h avant 18:00 (= 12:00..18:00), toutes les 60 min -> 12:00, 13:00, 14:00, 15:00, 16:00, 17:00
+        val ticks = GentleNotificationPlanner.computeRegularPreReminderTicks(
+            triggerAtMillis = trigger,
+            windowHours = 6,
+            intervalMinutes = 60,
+            nowMillis = now
+        )
+        assertEquals(
+            listOf(
+                millis(2026, Calendar.DECEMBER, 10, 12, 0),
+                millis(2026, Calendar.DECEMBER, 10, 13, 0),
+                millis(2026, Calendar.DECEMBER, 10, 14, 0),
+                millis(2026, Calendar.DECEMBER, 10, 15, 0),
+                millis(2026, Calendar.DECEMBER, 10, 16, 0),
+                millis(2026, Calendar.DECEMBER, 10, 17, 0)
+            ),
+            ticks
+        )
+    }
+
+    @Test
+    fun regularPreReminderTicks_handlesMaxWindow48hAndShortInterval15m() {
+        val trigger = millis(2026, Calendar.DECEMBER, 12, 18, 0)
+        val now = millis(2026, Calendar.DECEMBER, 10, 18, 0)
+
+        val ticks = GentleNotificationPlanner.computeRegularPreReminderTicks(
+            triggerAtMillis = trigger,
+            windowHours = 48,
+            intervalMinutes = 15,
+            nowMillis = now
+        )
+        // 48h = 192 quarts d'heure -> T-48h..T-15min = 192 paliers
+        assertEquals(192, ticks.size)
+        assertEquals(now, ticks.first())
+        assertEquals(millis(2026, Calendar.DECEMBER, 12, 17, 45), ticks.last())
+    }
+
+    @Test
+    fun regularPreReminderTicks_skipsTicksCloserThanFourMinutesBeforeAlarm() {
+        val trigger = millis(2026, Calendar.DECEMBER, 10, 18, 0)
+        val now = millis(2026, Calendar.DECEMBER, 10, 17, 50)
+
+        // À 17:50 avec un intervalle de 5 min : les paliers 17:50 (dans la grâce de 30 s) et 17:55 passent,
+        // tandis que 18:00 reste exclu par la marge de sécurité de 4 min avant l'alarme.
+        val ticksAt1750 = GentleNotificationPlanner.computeRegularPreReminderTicks(
+            triggerAtMillis = trigger,
+            windowHours = 2,
+            intervalMinutes = 5,
+            nowMillis = now
+        )
+        assertEquals(
+            listOf(
+                millis(2026, Calendar.DECEMBER, 10, 17, 50),
+                millis(2026, Calendar.DECEMBER, 10, 17, 55)
+            ),
+            ticksAt1750
+        )
+
+        // À 17:57, il reste 3 min avant l'alarme (< 4 min) -> aucun pré-rappel supplémentaire
+        val ticksAt1757 = GentleNotificationPlanner.computeRegularPreReminderTicks(
+            triggerAtMillis = trigger,
+            windowHours = 2,
+            intervalMinutes = 5,
+            nowMillis = millis(2026, Calendar.DECEMBER, 10, 17, 57)
+        )
+        assertTrue(ticksAt1757.isEmpty())
+    }
+
+    @Test
+    fun preReminderCountdownAndCopy_formatHumanReadableFrench() {
+        assertEquals("dans 15 min", GentleNotificationPlanner.formatPreReminderCountdown(15 * 60_000L))
+        assertEquals("dans 1 h", GentleNotificationPlanner.formatPreReminderCountdown(60 * 60_000L))
+        assertEquals("dans 1 h 30", GentleNotificationPlanner.formatPreReminderCountdown(90 * 60_000L))
+        assertEquals("dans 2 j", GentleNotificationPlanner.formatPreReminderCountdown(48 * 3_600_000L))
+
+        val now = millis(2026, Calendar.DECEMBER, 10, 16, 30)
+        val trigger = millis(2026, Calendar.DECEMBER, 10, 18, 0)
+        val task = TaskEntity(
+            id = 7L,
+            title = "Dentiste",
+            dueAtMillis = trigger
+        )
+        val (title, body) = GentleNotificationPlanner.buildPreReminderCopy(
+            userName = "Claire",
+            task = task,
+            slotMinute = 18 * 60,
+            nowMillis = now,
+            triggerAtMillis = trigger
+        )
+        assertTrue(title.contains("18:00"))
+        assertTrue(body.contains("Claire"))
+        assertTrue(body.contains("Dentiste"))
+        assertTrue(body.contains("dans 1 h 30"))
+    }
+
+    @Test
+    fun selectNextPreReminderCandidate_chainsNextTickAndAvoidsOtherAlarmCollision() {
+        val now = millis(2026, Calendar.DECEMBER, 10, 15, 59)
+        val triggerMain = millis(2026, Calendar.DECEMBER, 10, 18, 0)
+        val collidingAlarm = millis(2026, Calendar.DECEMBER, 10, 16, 0)
+
+        val mainTask = TaskEntity(
+            id = 1L,
+            title = "Réunion",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = triggerMain
+        )
+        val collidingTask = TaskEntity(
+            id = 2L,
+            title = "Appel court",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = collidingAlarm
+        )
+
+        // Le palier de 16:00 de mainTask entre en collision avec collidingTask (16:00),
+        // donc le planificateur saute 16:00 et choisit directement 17:00 !
+        val candidate = GentleNotificationPlanner.selectNextPreReminderCandidate(
+            activeTasks = listOf(mainTask, collidingTask),
+            windowHours = 6,
+            intervalMinutes = 60,
+            lastPreReminderKey = "",
+            nowMillis = now
+        )
+        assertNotNull(candidate)
+        assertEquals(1L, candidate!!.task.id)
+        assertEquals(millis(2026, Calendar.DECEMBER, 10, 17, 0), candidate.preTriggerMillis)
+
+        // Si le palier 17:00 vient d'être envoyé, la clé empêche un doublon sur 17:00
+        val alreadyFiredKey = GentleNotificationPlanner.preReminderKey(
+            taskId = 1L,
+            slotMinute = 18 * 60,
+            tickMillis = millis(2026, Calendar.DECEMBER, 10, 17, 0)
+        )
+        val afterFired = GentleNotificationPlanner.selectNextPreReminderCandidate(
+            activeTasks = listOf(mainTask, collidingTask),
+            windowHours = 6,
+            intervalMinutes = 60,
+            lastPreReminderKey = alreadyFiredKey,
+            nowMillis = millis(2026, Calendar.DECEMBER, 10, 17, 0)
+        )
+        assertNull(afterFired)
+    }
+
+    @Test
+    fun selectNextPreReminderCandidate_picksEarliestAcrossMultipleTasksAndSlots() {
+        val now = millis(2026, Calendar.DECEMBER, 10, 10, 0)
+        val task = TaskEntity(
+            id = 5L,
+            title = "Traitement",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = millis(2026, Calendar.DECEMBER, 10, 14, 0),
+            alarmSlotsData = TaskAlarmSlot.encode(
+                listOf(
+                    TaskAlarmSlot(minuteOfDay = 12 * 60, isDoneForCycle = true),
+                    TaskAlarmSlot(minuteOfDay = 14 * 60, isDoneForCycle = false)
+                )
+            )
+        )
+
+        val candidate = GentleNotificationPlanner.selectNextPreReminderCandidate(
+            activeTasks = listOf(task),
+            windowHours = 4,
+            intervalMinutes = 60,
+            lastPreReminderKey = "",
+            nowMillis = now
+        )
+        assertNotNull(candidate)
+        assertEquals(14 * 60, candidate!!.slot.normalizedMinute)
+        assertEquals(millis(2026, Calendar.DECEMBER, 10, 10, 0), candidate.preTriggerMillis)
+    }
+
+    @Test
+    fun appUpdateInstaller_detectsDirectApkUrlsSafely() {
+        assertTrue(AppUpdateInstaller.isLikelyDirectApkUrl("https://github.com/phoenix/rappel/releases/download/v1.3/Rappel.apk"))
+        assertTrue(AppUpdateInstaller.isLikelyDirectApkUrl("https://cdn.example.com/builds/rappel-release.APK?token=abc#frag"))
+        assertFalse(AppUpdateInstaller.isLikelyDirectApkUrl("https://github.com/phoenix/rappel/releases/tag/v1.3"))
+        assertFalse(AppUpdateInstaller.isLikelyDirectApkUrl("javascript:alert(1)//app.apk"))
+        assertFalse(AppUpdateInstaller.isLikelyDirectApkUrl("file:///sdcard/Rappel.apk"))
+        assertFalse(AppUpdateInstaller.isLikelyDirectApkUrl(""))
+    }
+
+    @Test
+    fun resolveEndpointCandidates_prefersCdnManifestThenGithubApi() {
+        assertEquals(
+            listOf(
+                "https://github.com/phoenix/rappel/releases/latest/download/update.json",
+                "https://api.github.com/repos/phoenix/rappel/releases/latest"
+            ),
+            AppUpdateChecker.resolveEndpointCandidates("phoenix/rappel")
+        )
+        assertEquals(
+            listOf(
+                "https://github.com/phoenix/rappel/releases/latest/download/update.json",
+                "https://api.github.com/repos/phoenix/rappel/releases/latest"
+            ),
+            AppUpdateChecker.resolveEndpointCandidates("https://github.com/phoenix/rappel/releases")
+        )
+        assertEquals(
+            listOf("https://cdn.example.com/rappel/update.json"),
+            AppUpdateChecker.resolveEndpointCandidates("https://cdn.example.com/rappel/update.json")
+        )
+        assertTrue(AppUpdateChecker.resolveEndpointCandidates("   ").isEmpty())
+    }
+
+    @Test
+    fun sanitizeReleaseNotesForUser_removesTechnicalMetadataAndMarkdown() {
+        val raw = """
+            ### Nouveautés Rappel **v1.4**
+            - Navigation **plus fluide**
+            - Notifications régulières améliorées
+            Téléchargez et installez le fichier APK ci-dessous pour profiter de la dernière version.
+            versionCode: 14
+            ---
+            <!-- versionCode: 14 -->
+        """.trimIndent()
+
+        val cleaned = AppUpdateChecker.sanitizeReleaseNotesForUser(raw)
+        assertFalse(cleaned.contains("versionCode", ignoreCase = true))
+        assertFalse(cleaned.contains("###"))
+        assertFalse(cleaned.contains("**"))
+        assertFalse(cleaned.contains("Téléchargez et installez le fichier APK"))
+        assertTrue(cleaned.contains("• Navigation plus fluide"))
+        assertTrue(cleaned.contains("• Notifications régulières améliorées"))
+    }
+
+    @Test
+    fun parseUpdateManifest_handlesDirectJsonAndGithubReleaseJsonCleanly() {
+        val directJson = """
+            {
+              "versionCode": 12,
+              "versionName": "1.2",
+              "downloadUrl": "https://github.com/phoenix/rappel/releases/download/v1.2/Rappel-v1.2.apk",
+              "releaseNotes": "- Interface plus fluide\nversionCode: 12"
+            }
+        """.trimIndent()
+
+        val directStatus = AppUpdateChecker.parseUpdateManifest(
+            jsonBody = directJson,
+            currentVersionCode = 10,
+            currentVersionName = "1.0"
+        ) as AppUpdateStatus.UpdateAvailable
+        assertEquals("1.2", directStatus.latestVersionName)
+        assertEquals(12, directStatus.latestVersionCode)
+        assertEquals("• Interface plus fluide", directStatus.releaseNotes)
+
+        val githubApiJson = """
+            {
+              "tag_name": "v1.3",
+              "draft": false,
+              "html_url": "https://github.com/phoenix/rappel/releases/tag/v1.3",
+              "body": "### Rappel v1.3\n- Mise à jour en un geste\n<!-- versionCode: 13 -->",
+              "assets": [
+                {
+                  "name": "Rappel-v1.3.apk",
+                  "browser_download_url": "https://github.com/phoenix/rappel/releases/download/v1.3/Rappel-v1.3.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val apiStatus = AppUpdateChecker.parseUpdateManifest(
+            jsonBody = githubApiJson,
+            currentVersionCode = 12,
+            currentVersionName = "1.2"
+        ) as AppUpdateStatus.UpdateAvailable
+        assertEquals("v1.3", apiStatus.latestVersionName)
+        assertEquals(13, apiStatus.latestVersionCode)
+        assertEquals(
+            "https://github.com/phoenix/rappel/releases/download/v1.3/Rappel-v1.3.apk",
+            apiStatus.downloadUrl
+        )
+        assertFalse(apiStatus.releaseNotes.contains("versionCode"))
+
+        val upToDate = AppUpdateChecker.parseUpdateManifest(
+            jsonBody = githubApiJson,
+            currentVersionCode = 13,
+            currentVersionName = "1.3"
+        )
+        assertTrue(upToDate is AppUpdateStatus.UpToDate)
+    }
+}

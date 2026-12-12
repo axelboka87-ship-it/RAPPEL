@@ -32,8 +32,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -47,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.notifications.NotificationHelper
 import com.example.ui.RappelTab
 import com.example.ui.RappelViewModel
 import com.example.ui.components.BotanicalBackground
@@ -63,23 +68,53 @@ import com.example.ui.sheets.SnoozeSheet
 import com.example.ui.sheets.TaskEditorSheet
 import com.example.ui.theme.RappelTheme
 import com.example.ui.theme.rappelColors
+import com.example.update.AppUpdateInstaller
 
 class MainActivity : ComponentActivity() {
+
+    private var updateTriggerCounter by mutableIntStateOf(0)
+    private var pendingStartDownloadNow by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        handleIncomingUpdateIntent(intent)
 
         setContent {
             RappelApp(
+                updateTriggerCount = updateTriggerCounter,
+                onConsumeStartDownloadNow = {
+                    val value = pendingStartDownloadNow
+                    pendingStartDownloadNow = false
+                    value
+                },
                 onOpenAppNotificationSettings = { openNotificationSettings() },
                 onOpenExactAlarmSettings = { openExactAlarmSettings() },
                 onOpenFullScreenAlarmSettings = { openFullScreenAlarmSettings() },
+                onOpenUnknownSourcesSettings = { openUnknownSourcesSettings() },
                 onOpenWhatsAppContact = { openWhatsAppContact() },
                 onOpenUpdateDownload = { url -> openUpdateDownloadUrl(url) }
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingUpdateIntent(intent)
+    }
+
+    private fun handleIncomingUpdateIntent(incoming: Intent?) {
+        val openScreen = incoming?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_UPDATE_SCREEN, false) == true
+        val startDownload = incoming?.getBooleanExtra(NotificationHelper.EXTRA_START_UPDATE_NOW, false) == true
+        if (openScreen || startDownload) {
+            incoming?.removeExtra(NotificationHelper.EXTRA_OPEN_UPDATE_SCREEN)
+            incoming?.removeExtra(NotificationHelper.EXTRA_START_UPDATE_NOW)
+            pendingStartDownloadNow = pendingStartDownloadNow || startDownload
+            updateTriggerCounter += 1
         }
     }
 
@@ -145,6 +180,13 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(false)
     }
 
+    private fun openUnknownSourcesSettings() {
+        val intent = AppUpdateInstaller.createManageUnknownSourcesIntent(this)
+        runCatching { startActivity(intent) }.onFailure {
+            openAppDetailsFallback()
+        }
+    }
+
     private fun openUpdateDownloadUrl(url: String): Boolean {
         val trimmed = url.trim()
         if (!trimmed.startsWith("https://", ignoreCase = true) &&
@@ -164,18 +206,23 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun RappelApp(
+    updateTriggerCount: Int,
+    onConsumeStartDownloadNow: () -> Boolean,
     onOpenAppNotificationSettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenFullScreenAlarmSettings: () -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
     onOpenWhatsAppContact: () -> Boolean,
     onOpenUpdateDownload: (String) -> Boolean,
     viewModel: RappelViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val saveableStateHolder = rememberSaveableStateHolder()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val tutorialTargets = remember { mutableStateMapOf<TutorialTargetKey, Rect>() }
+    val isTutorialActive = state.tutorialStep != null
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -191,12 +238,23 @@ fun RappelApp(
         }
     }
 
+    LaunchedEffect(updateTriggerCount) {
+        if (updateTriggerCount > 0) {
+            val startDownloadNow = onConsumeStartDownloadNow()
+            viewModel.handleNotificationUpdateAction(
+                startDownloadNow = startDownloadNow,
+                openBrowserFallback = onOpenUpdateDownload
+            )
+        }
+    }
+
     // Synchronisation temps réel avec l'horloge système du téléphone
     DisposableEffect(context, lifecycleOwner) {
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshSystemStatus()
                 viewModel.checkUpdatesIfDueOnResume()
+                viewModel.resumePendingApkInstallIfAuthorized()
             }
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
@@ -285,56 +343,86 @@ fun RappelApp(
                 ) {
                     Crossfade(
                         targetState = state.selectedTab,
-                        animationSpec = tween(durationMillis = 180),
+                        animationSpec = tween(durationMillis = 140),
                         label = "tab_crossfade"
                     ) { tab ->
-                        when (tab) {
-                            RappelTab.TODAY -> TodayScreen(
-                                state = state,
-                                onToggleComplete = viewModel::toggleTaskCompletion,
-                                onTaskClick = viewModel::openEditEditor,
-                                onSnoozeClick = viewModel::openSnoozeSheet,
-                                onOpenSettings = viewModel::openSettings,
-                                onRequestNotificationPermission = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermissionLauncher.launch(
-                                            Manifest.permission.POST_NOTIFICATIONS
-                                        )
+                        saveableStateHolder.SaveableStateProvider(key = tab.name) {
+                            when (tab) {
+                                RappelTab.TODAY -> TodayScreen(
+                                    state = state,
+                                    onToggleComplete = viewModel::toggleTaskCompletion,
+                                    onTaskClick = viewModel::openEditEditor,
+                                    onSnoozeClick = viewModel::openSnoozeSheet,
+                                    onOpenSettings = viewModel::openSettings,
+                                    onRequestNotificationPermission = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        } else {
+                                            onOpenAppNotificationSettings()
+                                        }
+                                    },
+                                    onCreateFirstTask = viewModel::openCreateEditor,
+                                    onStartUpdate = {
+                                        viewModel.startInAppUpdate(openBrowserFallback = onOpenUpdateDownload)
+                                    },
+                                    onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                                    onInstallReadyApk = viewModel::installDownloadedApk,
+                                    onOpenBrowserFallback = { url ->
+                                        if (!onOpenUpdateDownload(url)) {
+                                            viewModel.showSnackbarMessage("Impossible d'ouvrir le lien de téléchargement.")
+                                        }
+                                    },
+                                    onDismissUpdate = viewModel::dismissUpdateBanner,
+                                    headerSpotlightModifier = if (isTutorialActive) {
+                                        Modifier.onGloballyPositioned { coords ->
+                                            tutorialTargets[TutorialTargetKey.HEADER_CLOCK] = coords.boundsInRoot()
+                                        }
                                     } else {
-                                        onOpenAppNotificationSettings()
+                                        Modifier
+                                    },
+                                    settingsButtonModifier = if (isTutorialActive) {
+                                        Modifier.onGloballyPositioned { coords ->
+                                            tutorialTargets[TutorialTargetKey.SETTINGS_BUTTON] = coords.boundsInRoot()
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                    firstCheckSpotlightModifier = if (isTutorialActive) {
+                                        Modifier.onGloballyPositioned { coords ->
+                                            tutorialTargets[TutorialTargetKey.FIRST_CHECKMARK] = coords.boundsInRoot()
+                                        }
+                                    } else {
+                                        Modifier
                                     }
-                                },
-                                onCreateFirstTask = viewModel::openCreateEditor,
-                                onDownloadUpdate = { url ->
-                                    if (!onOpenUpdateDownload(url)) {
-                                        viewModel.showSnackbarMessage("Impossible d'ouvrir le lien de téléchargement.")
-                                    }
-                                },
-                                onDismissUpdate = viewModel::dismissUpdateBanner,
-                                headerSpotlightModifier = Modifier.onGloballyPositioned { coords ->
-                                    tutorialTargets[TutorialTargetKey.HEADER_CLOCK] = coords.boundsInRoot()
-                                },
-                                settingsButtonModifier = Modifier.onGloballyPositioned { coords ->
-                                    tutorialTargets[TutorialTargetKey.SETTINGS_BUTTON] = coords.boundsInRoot()
-                                },
-                                firstCheckSpotlightModifier = Modifier.onGloballyPositioned { coords ->
-                                    tutorialTargets[TutorialTargetKey.FIRST_CHECKMARK] = coords.boundsInRoot()
-                                }
-                            )
+                                )
 
-                            RappelTab.ALL -> AllTasksScreen(
-                                state = state,
-                                onSelectFilter = viewModel::selectAllFilter,
-                                onSelectCategoryTag = viewModel::selectCategoryTag,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onToggleComplete = viewModel::toggleTaskCompletion,
-                                onTaskClick = viewModel::openEditEditor,
-                                onSnoozeClick = viewModel::openSnoozeSheet,
-                                onRescheduleClick = viewModel::openRescheduleSheet,
-                                onDeleteTask = viewModel::deleteTask,
-                                onClearCompleted = viewModel::clearCompletedTasks,
-                                onOpenSettings = viewModel::openSettings
-                            )
+                                RappelTab.ALL -> AllTasksScreen(
+                                    state = state,
+                                    onSelectFilter = viewModel::selectAllFilter,
+                                    onSelectCategoryTag = viewModel::selectCategoryTag,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onToggleComplete = viewModel::toggleTaskCompletion,
+                                    onTaskClick = viewModel::openEditEditor,
+                                    onSnoozeClick = viewModel::openSnoozeSheet,
+                                    onRescheduleClick = viewModel::openRescheduleSheet,
+                                    onDeleteTask = viewModel::deleteTask,
+                                    onClearCompleted = viewModel::clearCompletedTasks,
+                                    onOpenSettings = viewModel::openSettings,
+                                    onStartUpdate = {
+                                        viewModel.startInAppUpdate(openBrowserFallback = onOpenUpdateDownload)
+                                    },
+                                    onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                                    onInstallReadyApk = viewModel::installDownloadedApk,
+                                    onOpenBrowserFallback = { url ->
+                                        if (!onOpenUpdateDownload(url)) {
+                                            viewModel.showSnackbarMessage("Impossible d'ouvrir le lien de téléchargement.")
+                                        }
+                                    },
+                                    onDismissUpdate = viewModel::dismissUpdateBanner
+                                )
+                            }
                         }
                     }
 
@@ -357,11 +445,19 @@ fun RappelApp(
                         selectedTab = state.selectedTab,
                         onSelectTab = viewModel::selectTab,
                         onAddClick = viewModel::openCreateEditor,
-                        allTabModifier = Modifier.onGloballyPositioned { coords ->
-                            tutorialTargets[TutorialTargetKey.TAB_ALL] = coords.boundsInRoot()
+                        allTabModifier = if (isTutorialActive) {
+                            Modifier.onGloballyPositioned { coords ->
+                                tutorialTargets[TutorialTargetKey.TAB_ALL] = coords.boundsInRoot()
+                            }
+                        } else {
+                            Modifier
                         },
-                        addButtonModifier = Modifier.onGloballyPositioned { coords ->
-                            tutorialTargets[TutorialTargetKey.ADD_BUTTON] = coords.boundsInRoot()
+                        addButtonModifier = if (isTutorialActive) {
+                            Modifier.onGloballyPositioned { coords ->
+                                tutorialTargets[TutorialTargetKey.ADD_BUTTON] = coords.boundsInRoot()
+                            }
+                        } else {
+                            Modifier
                         },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
@@ -443,6 +539,7 @@ fun RappelApp(
         if (state.isSettingsOpen) {
             SettingsSheet(
                 state = state,
+                initialOpenUpdate = state.openSettingsAtUpdate,
                 onDismiss = viewModel::closeSettings,
                 onSelectBackground = viewModel::setBackground,
                 onSelectBlurIntensity = viewModel::setBlurIntensity,
@@ -452,6 +549,8 @@ fun RappelApp(
                 onSetDefaultAutoRelance = viewModel::setDefaultAutoRelance,
                 onSetMorningHour = viewModel::setMorningHour,
                 onSetGentleNotifications = viewModel::setGentleNotificationsEnabled,
+                onSetUpcomingWindowHours = viewModel::setUpcomingReminderWindowHours,
+                onSetUpcomingIntervalMinutes = viewModel::setUpcomingReminderIntervalMinutes,
                 onSetUserName = viewModel::setUserName,
                 onReplayTutorial = viewModel::replayTutorial,
                 onShareApp = viewModel::openShareSheet,
@@ -476,6 +575,14 @@ fun RappelApp(
                     onOpenFullScreenAlarmSettings()
                 },
                 onCheckForUpdates = viewModel::checkForAppUpdates,
+                onStartUpdate = { updateInfo ->
+                    viewModel.startInAppUpdate(
+                        update = updateInfo,
+                        openBrowserFallback = onOpenUpdateDownload
+                    )
+                },
+                onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                onInstallReadyApk = viewModel::installDownloadedApk,
                 onOpenUpdateDownload = { url ->
                     val opened = onOpenUpdateDownload(url)
                     if (!opened) {

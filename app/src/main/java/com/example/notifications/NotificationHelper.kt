@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -429,31 +428,46 @@ object NotificationHelper {
         notificationId: Int,
         title: String,
         body: String,
-        taskId: Long? = null
+        taskId: Long? = null,
+        slotIndex: Int = 0,
+        slotMinute: Int = -1
     ) {
         if (!hasNotificationPermission(context)) return
         ensureChannelExists(context)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (taskId != null && taskId > 0L) {
+                putExtra(ReminderReceiver.EXTRA_TASK_ID, taskId)
+                putExtra(ReminderReceiver.EXTRA_SLOT_MINUTE, slotMinute)
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
-            GENTLE_DIGEST_REQUEST_CODE,
+            if (taskId != null && taskId > 0L) {
+                slotRequestCode(taskId, slotIndex.coerceIn(0, MAX_SLOTS - 1), OFFSET_CONTENT)
+            } else {
+                GENTLE_DIGEST_REQUEST_CODE
+            },
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val largeIconBitmap = getLargeIconBitmap(context)
 
-        val notification = NotificationCompat.Builder(context, GENTLE_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, GENTLE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_leaf_bell)
             .apply {
                 if (largeIconBitmap != null) {
                     setLargeIcon(largeIconBitmap)
                 }
                 if (taskId != null && taskId > 0L) {
-                    addExtras(Bundle().apply { putLong(EXTRA_META_TASK_ID, taskId) })
+                    addExtras(
+                        Bundle().apply {
+                            putLong(EXTRA_META_TASK_ID, taskId)
+                            putInt(EXTRA_META_SLOT_MINUTE, slotMinute)
+                        }
+                    )
                 }
             }
             .setContentTitle(title)
@@ -463,12 +477,29 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(false)
             .setContentIntent(contentPendingIntent)
-            .build()
+
+        if (taskId != null && taskId > 0L && slotMinute >= 0) {
+            val safeSlotIndex = slotIndex.coerceIn(0, MAX_SLOTS - 1)
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    0,
+                    context.getString(R.string.notif_action_done),
+                    buildActionPendingIntent(
+                        context = context,
+                        taskId = taskId,
+                        slotIndex = safeSlotIndex,
+                        slotMinute = slotMinute,
+                        action = ReminderReceiver.ACTION_MARK_DONE,
+                        offset = OFFSET_ACTION_DONE
+                    )
+                ).build()
+            )
+        }
 
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         } catch (_: SecurityException) {
             // Permission refusée entre-temps
         }
@@ -495,7 +526,25 @@ object NotificationHelper {
     }
 
     fun dismissGentleNotifications(context: Context) {
-        NotificationManagerCompat.from(context).cancel(GENTLE_DIGEST_NOTIFICATION_ID)
+        val compat = NotificationManagerCompat.from(context)
+        compat.cancel(GENTLE_DIGEST_NOTIFICATION_ID)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        runCatching {
+            manager.activeNotifications.forEach { sbn ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (sbn.notification.channelId == GENTLE_CHANNEL_ID &&
+                        sbn.id != UPDATE_AVAILABLE_NOTIFICATION_ID
+                    ) {
+                        compat.cancel(sbn.id)
+                    }
+                } else if (sbn.id != UPDATE_AVAILABLE_NOTIFICATION_ID &&
+                    sbn.id >= PRE_REMINDER_NOTIF_BASE
+                ) {
+                    compat.cancel(sbn.id)
+                }
+            }
+        }
     }
 
     fun showAppUpdateNotification(
@@ -506,18 +555,19 @@ object NotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannelExists(context)
 
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val openUpdateIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_UPDATE_SCREEN, true)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
             UPDATE_AVAILABLE_REQUEST_CODE,
-            openAppIntent,
+            openUpdateIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = "Mise à jour Rappel $versionName disponible"
-        val body = "Une nouvelle version est prête. Touchez pour télécharger sans perdre vos tâches."
+        val title = "Nouvelle version de Rappel ($versionName)"
+        val body = "Une mise à jour est prête. Touchez « Mettre à jour » pour l'installer sans effort et conserver vos tâches."
 
         val builder = NotificationCompat.Builder(context, GENTLE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_leaf_bell)
@@ -528,7 +578,7 @@ object NotificationHelper {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
@@ -539,19 +589,21 @@ object NotificationHelper {
         if (trimmedUrl.startsWith("https://", ignoreCase = true) ||
             trimmedUrl.startsWith("http://", ignoreCase = true)
         ) {
-            val downloadIntent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmedUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val downloadNowIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_UPDATE_SCREEN, true)
+                putExtra(EXTRA_START_UPDATE_NOW, true)
             }
             val downloadPendingIntent = PendingIntent.getActivity(
                 context,
                 UPDATE_DOWNLOAD_REQUEST_CODE,
-                downloadIntent,
+                downloadNowIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(
                 NotificationCompat.Action.Builder(
                     0,
-                    "Télécharger",
+                    "Mettre à jour",
                     downloadPendingIntent
                 ).build()
             )
@@ -594,6 +646,9 @@ object NotificationHelper {
     const val UPDATE_AVAILABLE_NOTIFICATION_ID = 702
     const val UPDATE_AVAILABLE_REQUEST_CODE = 702
     const val UPDATE_DOWNLOAD_REQUEST_CODE = 703
+    const val EXTRA_START_UPDATE_NOW = "extra_start_update_now"
+    const val EXTRA_OPEN_UPDATE_SCREEN = "extra_open_update_screen"
+    private const val PRE_REMINDER_NOTIF_BASE = 1_500_000_000
 
     private const val BASE_OFFSET = 1000
     private const val TASK_STRIDE = 100
@@ -629,6 +684,6 @@ object NotificationHelper {
     }
 
     fun preReminderNotificationId(taskId: Long, slotMinute: Int): Int {
-        return 1_500_000_000 + ((taskId and 0x0003FFFFL).toInt() * 1441) + slotMinute.coerceIn(0, 1439)
+        return PRE_REMINDER_NOTIF_BASE + ((taskId and 0x0003FFFFL).toInt() * 1441) + slotMinute.coerceIn(0, 1439)
     }
 }

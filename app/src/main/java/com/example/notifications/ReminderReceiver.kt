@@ -34,9 +34,11 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 if (action == ACTION_GENTLE_PRE_REMINDER) {
                     val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
+                    val slotIndex = intent.getIntExtra(EXTRA_SLOT_INDEX, 0).coerceIn(0, NotificationHelper.MAX_SLOTS - 1)
                     val slotMinute = intent.getIntExtra(EXTRA_SLOT_MINUTE, -1)
+                    val tickMillis = intent.getLongExtra(EXTRA_TICK_MILLIS, -1L)
                     if (taskId > 0L && slotMinute >= 0) {
-                        handlePreReminder(appContext, taskId, slotMinute)
+                        handlePreReminder(appContext, taskId, slotIndex, slotMinute, tickMillis)
                     }
                     return@launch
                 }
@@ -248,11 +250,17 @@ class ReminderReceiver : BroadcastReceiver() {
         GentleNotificationPlanner.syncGentleSchedule(appContext, activeTasks, prefs, now)
     }
 
-    private suspend fun handlePreReminder(appContext: Context, taskId: Long, slotMinute: Int) {
+    private suspend fun handlePreReminder(
+        appContext: Context,
+        taskId: Long,
+        slotIndex: Int,
+        slotMinute: Int,
+        tickMillis: Long
+    ) {
         val prefs = RappelPreferences(appContext)
         val now = System.currentTimeMillis()
-        val today = GentleNotificationPlanner.dayKey(now)
-        val preKey = "${taskId}_${slotMinute}_$today"
+        val resolvedTick = if (tickMillis > 0L) tickMillis else (now / 60_000L) * 60_000L
+        val preKey = GentleNotificationPlanner.preReminderKey(taskId, slotMinute, resolvedTick)
         val db = RappelDatabase.getInstance(appContext)
         val dao = db.taskDao()
         val task = dao.getTaskByIdSync(taskId)
@@ -261,29 +269,38 @@ class ReminderReceiver : BroadcastReceiver() {
             !task.isCompleted &&
             NotificationHelper.hasNotificationPermission(appContext) &&
             prefs.lastPreReminderKey != preKey &&
-            GentleNotificationPlanner.canSendGentleNotification(
+            GentleNotificationPlanner.canSendPreReminder(
                 prefs = prefs,
                 nowMillis = now,
                 isRingtoneActive = ReminderRingtoneService.isRinging
             )
         ) {
-            val slot = task.resolvedSlots().firstOrNull { it.normalizedMinute == slotMinute }
+            val slots = task.resolvedSlots()
+            val resolvedSlotIdx = slots.indexOfFirst { it.normalizedMinute == slotMinute }
+                .takeIf { it >= 0 } ?: slotIndex.coerceIn(0, (slots.size - 1).coerceAtLeast(0))
+            val slot = slots.getOrNull(resolvedSlotIdx)
             if (slot != null && !slot.isDoneForCycle) {
-                val (title, body) = GentleNotificationPlanner.buildPreReminderCopy(
-                    userName = prefs.userName,
-                    task = task,
-                    slotMinute = slotMinute,
-                    nowMillis = now
-                )
-                NotificationHelper.showGentleOperatorNotification(
-                    context = appContext,
-                    notificationId = NotificationHelper.preReminderNotificationId(taskId, slotMinute),
-                    title = title,
-                    body = body,
-                    taskId = taskId
-                )
-                prefs.lastPreReminderKey = preKey
-                prefs.lastGentleSentAtMillis = now
+                val triggerAt = RecurrenceEngine.slotTriggerAtMillis(task, slot)
+                if (triggerAt > now + 60_000L) {
+                    val (title, body) = GentleNotificationPlanner.buildPreReminderCopy(
+                        userName = prefs.userName,
+                        task = task,
+                        slotMinute = slotMinute,
+                        nowMillis = now,
+                        triggerAtMillis = triggerAt
+                    )
+                    NotificationHelper.showGentleOperatorNotification(
+                        context = appContext,
+                        notificationId = NotificationHelper.preReminderNotificationId(taskId, slotMinute),
+                        title = title,
+                        body = body,
+                        taskId = taskId,
+                        slotIndex = resolvedSlotIdx,
+                        slotMinute = slotMinute
+                    )
+                    prefs.lastPreReminderKey = preKey
+                    prefs.lastGentleSentAtMillis = now
+                }
             }
         }
 
@@ -330,5 +347,6 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_SLOT_INDEX = "extra_slot_index"
         const val EXTRA_SLOT_MINUTE = "extra_slot_minute"
         const val EXTRA_IS_RELANCE = "extra_is_relance"
+        const val EXTRA_TICK_MILLIS = "extra_tick_millis"
     }
 }

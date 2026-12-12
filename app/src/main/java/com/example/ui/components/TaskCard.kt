@@ -175,14 +175,15 @@ fun TaskCard(
                         task.isCompleted,
                         task.completedAtMillis,
                         task.effectiveDueAtMillis,
-                        isOverdue
+                        isOverdue,
+                        nowMillis
                     ) {
                         if (task.isCompleted && task.completedAtMillis != null) {
                             "Terminée · ${FrenchDateFormatter.formatShortDate(task.completedAtMillis)}"
                         } else if (isOverdue) {
-                            "En retard · ${FrenchDateFormatter.formatDueSummary(task.effectiveDueAtMillis)}"
+                            "En retard · ${FrenchDateFormatter.formatDueSummary(task.effectiveDueAtMillis, nowMillis)}"
                         } else {
-                            FrenchDateFormatter.formatDueSummary(task.effectiveDueAtMillis)
+                            FrenchDateFormatter.formatDueSummary(task.effectiveDueAtMillis, nowMillis)
                         }
                     }
 

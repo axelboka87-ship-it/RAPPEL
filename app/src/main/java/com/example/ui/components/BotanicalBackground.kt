@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -12,17 +16,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.rappelColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class AppBackground(
     val id: String,
@@ -144,9 +158,93 @@ enum class BlurIntensity(
     }
 }
 
+private val backgroundBitmapCache = LruCache<Int, ImageBitmap>(6)
+private val badgeBitmapCache = LruCache<Int, ImageBitmap>(4)
+
+private fun computeSampleSize(
+    rawWidth: Int,
+    rawHeight: Int,
+    reqWidth: Int,
+    reqHeight: Int
+): Int {
+    var sampleSize = 1
+    if (rawHeight > reqHeight || rawWidth > reqWidth) {
+        val halfHeight = rawHeight / 2
+        val halfWidth = rawWidth / 2
+        while ((halfHeight / sampleSize) >= reqHeight && (halfWidth / sampleSize) >= reqWidth) {
+            sampleSize *= 2
+        }
+    }
+    return sampleSize.coerceAtLeast(1)
+}
+
+private fun decodeBackgroundBitmapSync(
+    context: Context,
+    @DrawableRes resId: Int
+): ImageBitmap? {
+    backgroundBitmapCache.get(resId)?.let { return it }
+    val appCtx = context.applicationContext
+    val metrics = appCtx.resources.displayMetrics
+    val targetWidth = metrics.widthPixels.coerceIn(720, 1280)
+    val targetHeight = metrics.heightPixels.coerceIn(1080, 1920)
+
+    val boundsOpts = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    BitmapFactory.decodeResource(appCtx.resources, resId, boundsOpts)
+
+    val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = computeSampleSize(
+            rawWidth = boundsOpts.outWidth,
+            rawHeight = boundsOpts.outHeight,
+            reqWidth = targetWidth,
+            reqHeight = targetHeight
+        )
+        inPreferredConfig = Bitmap.Config.RGB_565
+        inDither = true
+    }
+    return runCatching {
+        BitmapFactory.decodeResource(appCtx.resources, resId, decodeOpts)?.asImageBitmap()
+    }.getOrNull()?.also { decoded ->
+        backgroundBitmapCache.put(resId, decoded)
+    }
+}
+
+@Composable
+fun rememberCachedSmallIconBitmap(
+    @DrawableRes resId: Int,
+    sampleSize: Int = 4
+): ImageBitmap? {
+    val context = LocalContext.current
+    val cached = remember(resId) { badgeBitmapCache.get(resId) }
+    val loaded by produceState(initialValue = cached, key1 = resId) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                badgeBitmapCache.get(resId) ?: runCatching {
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                    }
+                    BitmapFactory.decodeResource(context.applicationContext.resources, resId, opts)
+                        ?.asImageBitmap()
+                }.getOrNull()?.also { decoded ->
+                    badgeBitmapCache.put(resId, decoded)
+                }
+            }
+        }
+    }
+    return loaded
+}
+
+private data class BackgroundLayerState(
+    val bg: AppBackground,
+    val blur: BlurIntensity,
+    val resId: Int,
+    val bitmap: ImageBitmap?
+)
+
 /**
- * Arrière-plan sélectionnable à une seule couche d'image pour un rendu 60 fps fluide
- * avec flou léger pré-calculé et voile sombre transparent pour la lisibilité.
+ * Arrière-plan sélectionnable décodé de façon asynchrone à la résolution d'écran
+ * avec mise en cache LRU et fondu fluide sans blocage du thread UI.
  */
 @Composable
 fun BotanicalBackground(
@@ -155,53 +253,81 @@ fun BotanicalBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val context = LocalContext.current
     val colors = rappelColors
+    val targetResId = when (blurIntensity) {
+        BlurIntensity.LIGHT -> selectedBackground.crispResId
+        BlurIntensity.MEDIUM, BlurIntensity.STRONG -> selectedBackground.blurredResId
+    }
+
+    var activeLayer by remember {
+        mutableStateOf(
+            BackgroundLayerState(
+                bg = selectedBackground,
+                blur = blurIntensity,
+                resId = targetResId,
+                bitmap = backgroundBitmapCache.get(targetResId)
+            )
+        )
+    }
+
+    LaunchedEffect(selectedBackground, blurIntensity, targetResId) {
+        val readyBitmap = backgroundBitmapCache.get(targetResId) ?: withContext(Dispatchers.Default) {
+            decodeBackgroundBitmapSync(context, targetResId)
+        }
+        activeLayer = BackgroundLayerState(
+            bg = selectedBackground,
+            blur = blurIntensity,
+            resId = targetResId,
+            bitmap = readyBitmap
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.bgDeep)
     ) {
         Crossfade(
-            targetState = selectedBackground to blurIntensity,
-            animationSpec = tween(durationMillis = 240),
+            targetState = activeLayer,
+            animationSpec = tween(durationMillis = 200),
             label = "bg_transition"
-        ) { (bg, blur) ->
-            val resId = when (blur) {
-                BlurIntensity.LIGHT -> bg.crispResId
-                BlurIntensity.MEDIUM, BlurIntensity.STRONG -> bg.blurredResId
-            }
-            val extraVeil = when (blur) {
+        ) { layer ->
+            val extraVeil = when (layer.blur) {
                 BlurIntensity.LIGHT -> -0.04f
                 BlurIntensity.MEDIUM -> 0.0f
                 BlurIntensity.STRONG -> 0.14f
             }
-            val scrimBrush = remember(bg, blur, colors.bgDeep, colors.bgBase) {
-                Brush.verticalGradient(
-                    0.0f to colors.bgDeep.copy(
-                        alpha = (bg.scrimTopAlpha + extraVeil).coerceIn(0.25f, 0.88f)
-                    ),
-                    0.48f to colors.bgBase.copy(
-                        alpha = (bg.scrimMidAlpha + extraVeil).coerceIn(0.15f, 0.78f)
-                    ),
-                    1.0f to colors.bgDeep.copy(
-                        alpha = (bg.scrimBottomAlpha + extraVeil).coerceIn(0.25f, 0.88f)
+            val topAlpha = (layer.bg.scrimTopAlpha + extraVeil).coerceIn(0.25f, 0.88f)
+            val midAlpha = (layer.bg.scrimMidAlpha + extraVeil).coerceIn(0.15f, 0.78f)
+            val bottomAlpha = (layer.bg.scrimBottomAlpha + extraVeil).coerceIn(0.25f, 0.88f)
+            val topColor = colors.bgDeep.copy(alpha = topAlpha)
+            val midColor = colors.bgBase.copy(alpha = midAlpha)
+            val bottomColor = colors.bgDeep.copy(alpha = bottomAlpha)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val scrimBrush = Brush.verticalGradient(
+                            0.0f to topColor,
+                            0.48f to midColor,
+                            1.0f to bottomColor
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = scrimBrush)
+                        }
+                    }
+            ) {
+                layer.bitmap?.let { img ->
+                    Image(
+                        bitmap = img,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                )
-            }
-
-            Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    painter = painterResource(id = resId),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(scrimBrush)
-                )
+                }
             }
         }
 
@@ -210,7 +336,7 @@ fun BotanicalBackground(
 }
 
 /**
- * Carte ou panneau verre dépoli léger : fond translucide, reflet subtil et fine bordure blanche ~20 %.
+ * Carte ou panneau verre dépoli léger : rendu optimisé à une seule passe avec reflet en cache GPU.
  */
 @Composable
 fun FrostedGlassSurface(
@@ -222,12 +348,6 @@ fun FrostedGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val highlight = rappelColors.glassCardHighlight
-    val highlightBrush = remember(highlight) {
-        Brush.verticalGradient(
-            0.0f to highlight,
-            1.0f to Color.Transparent
-        )
-    }
     Surface(
         modifier = modifier,
         shape = shape,
@@ -237,7 +357,15 @@ fun FrostedGlassSurface(
         shadowElevation = 0.dp
     ) {
         Box(
-            modifier = Modifier.background(highlightBrush),
+            modifier = Modifier.drawWithCache {
+                val highlightBrush = Brush.verticalGradient(
+                    0.0f to highlight,
+                    1.0f to Color.Transparent
+                )
+                onDrawBehind {
+                    drawRect(brush = highlightBrush)
+                }
+            },
             content = content
         )
     }

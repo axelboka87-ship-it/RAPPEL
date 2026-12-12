@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -126,10 +127,12 @@ private fun CapsuleTabItem(
     val colors = rappelColors
     val pillColor by animateColorAsState(
         targetValue = if (selected) colors.accentContainer else Color.Transparent,
+        animationSpec = tween(durationMillis = 150),
         label = "tab_bg"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) colors.textPrimary else colors.textSecondary,
+        animationSpec = tween(durationMillis = 150),
         label = "tab_fg"
     )
 

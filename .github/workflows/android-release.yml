@@ -95,7 +95,7 @@ jobs:
             "versionCode": ${{ steps.meta.outputs.version_code }},
             "versionName": "${{ steps.meta.outputs.version_name }}",
             "downloadUrl": "https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/${APK_NAME}",
-            "releaseNotes": "Nouvelle version de Rappel (${{ steps.meta.outputs.tag }}) disponible."
+            "releaseNotes": "Nouvelle version ${{ steps.meta.outputs.tag }} prête : fluidité améliorée, interface épurée et fiabilité renforcée."
           }
           EOF
 
@@ -105,8 +105,8 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Rappel ${{ steps.meta.outputs.tag }}"
           body: |
-            Mise à jour Rappel ${{ steps.meta.outputs.tag }} (versionCode ${{ steps.meta.outputs.version_code }}).
-            Téléchargez et installez le fichier APK ci-dessous pour mettre à jour l'application sans perdre vos tâches.
+            Nouvelle version de Rappel (${{ steps.meta.outputs.tag }}) disponible.
+            <!-- versionCode: ${{ steps.meta.outputs.version_code }} -->
           files: |
             dist/*.apk
             dist/update.json

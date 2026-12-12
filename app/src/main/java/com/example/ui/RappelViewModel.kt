@@ -24,8 +24,10 @@ import com.example.BuildConfig
 import com.example.ui.components.AppBackground
 import com.example.ui.components.BlurIntensity
 import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateInstaller
 import com.example.update.AppUpdateScheduler
 import com.example.update.AppUpdateStatus
+import com.example.update.UpdateDownloadState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -93,6 +96,7 @@ data class RappelUiState(
     val snoozeTargetTask: TaskEntity? = null,
     val rescheduleTargetTask: TaskEntity? = null,
     val isSettingsOpen: Boolean = false,
+    val openSettingsAtUpdate: Boolean = false,
     val isShareSheetOpen: Boolean = false,
     val tutorialStep: Int? = null,
     val selectedBackground: AppBackground = AppBackground.FOREST,
@@ -103,15 +107,36 @@ data class RappelUiState(
     val defaultAutoRelanceEnabled: Boolean = true,
     val morningReminderHour: Int = RappelPreferences.DEFAULT_MORNING_HOUR,
     val gentleNotificationsEnabled: Boolean = true,
+    val upcomingReminderWindowHours: Int = RappelPreferences.DEFAULT_UPCOMING_WINDOW_HOURS,
+    val upcomingReminderIntervalMinutes: Int = RappelPreferences.DEFAULT_UPCOMING_INTERVAL_MINUTES,
     val canScheduleExactAlarms: Boolean = true,
     val hasNotificationPermission: Boolean = true,
     val canUseFullScreenIntent: Boolean = true,
-    val updateSourceUrl: String = "",
-    val isUpdateSourceFromDefault: Boolean = false,
+    val lastUpdateCheckAtMillis: Long = 0L,
     val appUpdateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val bannerUpdateAvailable: AppUpdateStatus.UpdateAvailable? = null,
+    val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val activeAlarmPopup: ActiveAlarmPopup? = null,
     val snackbarMessage: String? = null
+)
+
+private data class SystemSnapshot(
+    val userName: String = "",
+    val selectedBackground: AppBackground = AppBackground.FOREST,
+    val blurIntensity: BlurIntensity = BlurIntensity.MEDIUM,
+    val selectedNotificationSound: NotificationSound = NotificationSound.CHIME_CLAIRE,
+    val autoRelanceIntervalMinutes: Int = RappelPreferences.DEFAULT_RELANCE_INTERVAL_MINUTES,
+    val maxRelanceCount: Int = RappelPreferences.DEFAULT_MAX_RELANCE_COUNT,
+    val defaultAutoRelanceEnabled: Boolean = true,
+    val morningReminderHour: Int = RappelPreferences.DEFAULT_MORNING_HOUR,
+    val gentleNotificationsEnabled: Boolean = true,
+    val upcomingReminderWindowHours: Int = RappelPreferences.DEFAULT_UPCOMING_WINDOW_HOURS,
+    val upcomingReminderIntervalMinutes: Int = RappelPreferences.DEFAULT_UPCOMING_INTERVAL_MINUTES,
+    val canScheduleExactAlarms: Boolean = true,
+    val hasNotificationPermission: Boolean = true,
+    val canUseFullScreenIntent: Boolean = true,
+    val dismissedUpdateVersion: String = "",
+    val lastUpdateCheckAtMillis: Long = 0L
 )
 
 class RappelViewModel(application: Application) : AndroidViewModel(application) {
@@ -127,11 +152,28 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
     private val snoozeTargetFlow = MutableStateFlow<TaskEntity?>(null)
     private val rescheduleTargetFlow = MutableStateFlow<TaskEntity?>(null)
     private val settingsOpenFlow = MutableStateFlow(false)
+    private val settingsOpenAtUpdateFlow = MutableStateFlow(false)
     private val shareSheetOpenFlow = MutableStateFlow(false)
     private val tutorialStepFlow = MutableStateFlow(
         if (!prefs.hasCompletedTutorial) 1 else null
     )
-    private val settingsVersionFlow = MutableStateFlow(0)
+    private val systemSnapshotFlow = MutableStateFlow(
+        SystemSnapshot(
+            userName = prefs.userName,
+            selectedBackground = AppBackground.fromId(prefs.selectedBackgroundId),
+            blurIntensity = BlurIntensity.fromId(prefs.blurLevelId),
+            selectedNotificationSound = NotificationSound.fromId(prefs.selectedNotificationSoundId),
+            autoRelanceIntervalMinutes = prefs.autoRelanceIntervalMinutes,
+            maxRelanceCount = prefs.maxRelanceCount,
+            defaultAutoRelanceEnabled = prefs.defaultAutoRelanceEnabled,
+            morningReminderHour = prefs.morningReminderHour,
+            gentleNotificationsEnabled = prefs.gentleNotificationsEnabled,
+            upcomingReminderWindowHours = prefs.upcomingReminderWindowHours,
+            upcomingReminderIntervalMinutes = prefs.upcomingReminderIntervalMinutes,
+            dismissedUpdateVersion = prefs.dismissedUpdateVersion,
+            lastUpdateCheckAtMillis = prefs.lastUpdateCheckAtMillis
+        )
+    )
     private val snackbarFlow = MutableStateFlow<String?>(null)
     private val appUpdateStatusFlow = MutableStateFlow<AppUpdateStatus>(
         prefs.getPendingUpdateIfNewer(
@@ -139,6 +181,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             currentVersionName = BuildConfig.VERSION_NAME
         ) ?: AppUpdateStatus.Idle
     )
+    private val updateDownloadStateFlow = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
     private val isAutoUpdateCheckInFlight = AtomicBoolean(false)
 
     init {
@@ -146,10 +189,11 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val scheduler = ReminderScheduler(application)
         repository = TaskRepository(db.taskDao(), scheduler, prefs, application)
 
-        // Préparation des canaux système et planification du worker 2h hors thread principal
+        // Préparation des canaux système, permissions système et planification du worker 2h hors thread principal
         viewModelScope.launch(Dispatchers.IO) {
             NotificationHelper.ensureChannelExists(application)
             AppUpdateScheduler.ensureScheduled(application)
+            refreshPermissionSnapshot()
         }
 
         // Vérification silencieuse des mises à jour après le démarrage et toutes les 2 heures
@@ -179,7 +223,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val filter: AllTasksFilter,
         val categoryTag: String?,
         val query: String,
-        val settingsVersion: Int
+        val system: SystemSnapshot
     )
 
     private data class OverlayState(
@@ -187,6 +231,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val snoozeTarget: TaskEntity?,
         val rescheduleTarget: TaskEntity?,
         val settingsOpen: Boolean,
+        val settingsAtUpdate: Boolean,
         val shareOpen: Boolean,
         val tutorialStep: Int?,
         val snackbar: String?,
@@ -196,21 +241,23 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     private val navMetaFlow = combine(
         combine(nowMillisFlow, selectedTabFlow, selectedFilterFlow, ::Triple),
-        combine(selectedCategoryTagFlow, searchQueryFlow, settingsVersionFlow, ::Triple)
-    ) { (nowMillis, tab, filter), (categoryTag, query, version) ->
-        NavMetaState(nowMillis, tab, filter, categoryTag, query, version)
+        combine(selectedCategoryTagFlow, searchQueryFlow, systemSnapshotFlow, ::Triple)
+    ) { (nowMillis, tab, filter), (categoryTag, query, system) ->
+        NavMetaState(nowMillis, tab, filter, categoryTag, query, system)
     }
 
     private val overlayFlow = combine(
         combine(editorFlow, snoozeTargetFlow, rescheduleTargetFlow, ::Triple),
-        combine(settingsOpenFlow, shareSheetOpenFlow, tutorialStepFlow, ::Triple),
-        combine(snackbarFlow, appUpdateStatusFlow, InAppAlarmPopupBus.activePopup, ::Triple)
-    ) { (editor, snooze, reschedule), (settingsOpen, shareOpen, tutorialStep), (snackbar, updateStatus, activePopup) ->
+        combine(settingsOpenFlow, settingsOpenAtUpdateFlow, shareSheetOpenFlow, ::Triple),
+        combine(tutorialStepFlow, snackbarFlow, appUpdateStatusFlow, ::Triple),
+        InAppAlarmPopupBus.activePopup
+    ) { (editor, snooze, reschedule), (settingsOpen, settingsAtUpdate, shareOpen), (tutorialStep, snackbar, updateStatus), activePopup ->
         OverlayState(
             editor = editor,
             snoozeTarget = snooze,
             rescheduleTarget = reschedule,
             settingsOpen = settingsOpen,
+            settingsAtUpdate = settingsAtUpdate,
             shareOpen = shareOpen,
             tutorialStep = tutorialStep,
             snackbar = snackbar,
@@ -222,9 +269,11 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<RappelUiState> = combine(
         repository.allTasks,
         navMetaFlow,
-        overlayFlow
-    ) { tasks, meta, overlay ->
+        overlayFlow,
+        updateDownloadStateFlow
+    ) { tasks, meta, overlay, downloadState ->
         val now = meta.nowMillis
+        val sys = meta.system
         val dayStart = RecurrenceEngine.startOfTodayMillis(now)
         val endOfToday = RecurrenceEngine.endOfTodayMillis(now)
 
@@ -255,7 +304,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
         val app = getApplication<Application>()
         RappelUiState(
-            userName = prefs.userName,
+            userName = sys.userName,
             nowMillis = now,
             dayStartMillis = dayStart,
             headerEyebrow = FrenchDateFormatter.formatHeaderEyebrow(now),
@@ -274,25 +323,27 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             snoozeTargetTask = overlay.snoozeTarget,
             rescheduleTargetTask = overlay.rescheduleTarget,
             isSettingsOpen = overlay.settingsOpen,
+            openSettingsAtUpdate = overlay.settingsAtUpdate,
             isShareSheetOpen = overlay.shareOpen,
             tutorialStep = overlay.tutorialStep,
-            selectedBackground = AppBackground.fromId(prefs.selectedBackgroundId),
-            blurIntensity = BlurIntensity.fromId(prefs.blurLevelId),
-            selectedNotificationSound = NotificationSound.fromId(prefs.selectedNotificationSoundId),
-            autoRelanceIntervalMinutes = repository.getAutoRelanceIntervalMinutes(),
-            maxRelanceCount = repository.getMaxRelanceCount(),
-            defaultAutoRelanceEnabled = repository.getDefaultAutoRelance(),
-            morningReminderHour = repository.getMorningHour(),
-            gentleNotificationsEnabled = repository.getGentleNotificationsEnabled(),
-            canScheduleExactAlarms = repository.canScheduleExactAlarms(),
-            hasNotificationPermission = NotificationHelper.hasNotificationPermission(app),
-            canUseFullScreenIntent = NotificationHelper.canUseFullScreenIntent(app),
-            updateSourceUrl = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE),
-            isUpdateSourceFromDefault = prefs.updateSourceUrl.isBlank() &&
-                BuildConfig.DEFAULT_UPDATE_SOURCE.isNotBlank(),
+            selectedBackground = sys.selectedBackground,
+            blurIntensity = sys.blurIntensity,
+            selectedNotificationSound = sys.selectedNotificationSound,
+            autoRelanceIntervalMinutes = sys.autoRelanceIntervalMinutes,
+            maxRelanceCount = sys.maxRelanceCount,
+            defaultAutoRelanceEnabled = sys.defaultAutoRelanceEnabled,
+            morningReminderHour = sys.morningReminderHour,
+            gentleNotificationsEnabled = sys.gentleNotificationsEnabled,
+            upcomingReminderWindowHours = sys.upcomingReminderWindowHours,
+            upcomingReminderIntervalMinutes = sys.upcomingReminderIntervalMinutes,
+            canScheduleExactAlarms = sys.canScheduleExactAlarms,
+            hasNotificationPermission = sys.hasNotificationPermission,
+            canUseFullScreenIntent = sys.canUseFullScreenIntent,
+            lastUpdateCheckAtMillis = sys.lastUpdateCheckAtMillis,
             appUpdateStatus = overlay.appUpdateStatus,
             bannerUpdateAvailable = (overlay.appUpdateStatus as? AppUpdateStatus.UpdateAvailable)
-                ?.takeIf { it.latestVersionName != prefs.dismissedUpdateVersion },
+                ?.takeIf { it.latestVersionName != sys.dismissedUpdateVersion },
+            updateDownloadState = downloadState,
             activeAlarmPopup = overlay.activeAlarmPopup,
             snackbarMessage = overlay.snackbar
         )
@@ -300,15 +351,36 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RappelUiState(
-            userName = prefs.userName,
+            userName = systemSnapshotFlow.value.userName,
+            selectedBackground = systemSnapshotFlow.value.selectedBackground,
+            blurIntensity = systemSnapshotFlow.value.blurIntensity,
+            selectedNotificationSound = systemSnapshotFlow.value.selectedNotificationSound,
             currentClockTime = FrenchDateFormatter.formatSystemClockTime(application),
             tutorialStep = if (!prefs.hasCompletedTutorial) 1 else null
         )
     )
 
+    private fun refreshPermissionSnapshot() {
+        val app = getApplication<Application>()
+        val exact = repository.canScheduleExactAlarms()
+        val notif = NotificationHelper.hasNotificationPermission(app)
+        val fullScreen = NotificationHelper.canUseFullScreenIntent(app)
+        val lastCheck = prefs.lastUpdateCheckAtMillis
+        val dismissed = prefs.dismissedUpdateVersion
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            canScheduleExactAlarms = exact,
+            hasNotificationPermission = notif,
+            canUseFullScreenIntent = fullScreen,
+            lastUpdateCheckAtMillis = lastCheck,
+            dismissedUpdateVersion = dismissed
+        )
+    }
+
     fun refreshSystemStatus() {
         nowMillisFlow.value = System.currentTimeMillis()
-        settingsVersionFlow.value += 1
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshPermissionSnapshot()
+        }
     }
 
     fun selectTab(tab: RappelTab) {
@@ -619,15 +691,24 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openSettings() {
         refreshSystemStatus()
+        settingsOpenAtUpdateFlow.value = false
+        settingsOpenFlow.value = true
+    }
+
+    fun openSettingsAtUpdate() {
+        refreshSystemStatus()
+        settingsOpenAtUpdateFlow.value = true
         settingsOpenFlow.value = true
     }
 
     fun closeSettings() {
         settingsOpenFlow.value = false
+        settingsOpenAtUpdateFlow.value = false
     }
 
     fun openShareSheet() {
         settingsOpenFlow.value = false
+        settingsOpenAtUpdateFlow.value = false
         shareSheetOpenFlow.value = true
     }
 
@@ -641,27 +722,35 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setUserName(name: String) {
         prefs.userName = name
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(userName = prefs.userName)
     }
 
     fun setAutoRelanceInterval(minutes: Int) {
         repository.setAutoRelanceIntervalMinutes(minutes)
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            autoRelanceIntervalMinutes = repository.getAutoRelanceIntervalMinutes()
+        )
     }
 
     fun setMaxRelanceCount(count: Int) {
         repository.setMaxRelanceCount(count)
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            maxRelanceCount = repository.getMaxRelanceCount()
+        )
     }
 
     fun setDefaultAutoRelance(enabled: Boolean) {
         repository.setDefaultAutoRelance(enabled)
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            defaultAutoRelanceEnabled = enabled
+        )
     }
 
     fun setMorningHour(hour: Int) {
         repository.setMorningHour(hour)
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            morningReminderHour = repository.getMorningHour()
+        )
         viewModelScope.launch {
             repository.refreshGentleNotifications()
         }
@@ -669,7 +758,29 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setGentleNotificationsEnabled(enabled: Boolean) {
         repository.setGentleNotificationsEnabled(enabled)
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            gentleNotificationsEnabled = enabled
+        )
+        viewModelScope.launch {
+            repository.refreshGentleNotifications()
+        }
+    }
+
+    fun setUpcomingReminderWindowHours(hours: Int) {
+        repository.setUpcomingReminderWindowHours(hours)
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            upcomingReminderWindowHours = repository.getUpcomingReminderWindowHours()
+        )
+        viewModelScope.launch {
+            repository.refreshGentleNotifications()
+        }
+    }
+
+    fun setUpcomingReminderIntervalMinutes(minutes: Int) {
+        repository.setUpcomingReminderIntervalMinutes(minutes)
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            upcomingReminderIntervalMinutes = repository.getUpcomingReminderIntervalMinutes()
+        )
         viewModelScope.launch {
             repository.refreshGentleNotifications()
         }
@@ -715,18 +826,18 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setBackground(background: AppBackground) {
         prefs.selectedBackgroundId = background.id
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(selectedBackground = background)
     }
 
     fun setBlurIntensity(intensity: BlurIntensity) {
         prefs.blurLevelId = intensity.id
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(blurIntensity = intensity)
     }
 
     fun setNotificationSound(sound: NotificationSound) {
         prefs.selectedNotificationSoundId = sound.id
         NotificationHelper.ensureChannelExists(getApplication(), sound)
-        settingsVersionFlow.value += 1
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(selectedNotificationSound = sound)
     }
 
     fun nextTutorialStep() {
@@ -798,6 +909,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                 is AppUpdateStatus.UpdateAvailable -> {
                     prefs.lastUpdateCheckAtMillis = now
                     prefs.savePendingUpdate(result)
+                    systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
                     appUpdateStatusFlow.value = result
                     if (prefs.lastNotifiedUpdateVersion != result.latestVersionName) {
                         prefs.lastNotifiedUpdateVersion = result.latestVersionName
@@ -812,8 +924,9 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                 is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
                     prefs.lastUpdateCheckAtMillis = now
                     prefs.clearPendingUpdate()
+                    systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
                     if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
-                        appUpdateStatusFlow.value = result
+                        appUpdateStatusFlow.value = AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
                     }
                 }
 
@@ -826,42 +939,188 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissUpdateBanner(versionName: String) {
         prefs.dismissedUpdateVersion = versionName
-        settingsVersionFlow.value += 1
+        if (updateDownloadStateFlow.value !is UpdateDownloadState.Downloading) {
+            updateDownloadStateFlow.value = UpdateDownloadState.Idle
+        }
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(dismissedUpdateVersion = versionName)
     }
 
-    fun checkForAppUpdates(rawSourceOverride: String? = null) {
-        if (rawSourceOverride != null) {
-            val trimmed = rawSourceOverride.trim()
-            val builtIn = BuildConfig.DEFAULT_UPDATE_SOURCE.trim()
-            prefs.updateSourceUrl = if (builtIn.isNotEmpty() && trimmed == builtIn) "" else trimmed
-            settingsVersionFlow.value += 1
-            viewModelScope.launch(Dispatchers.IO) {
-                AppUpdateScheduler.ensureScheduled(getApplication(), forceUpdate = true)
+    fun startInAppUpdate(
+        update: AppUpdateStatus.UpdateAvailable? = null,
+        openBrowserFallback: (String) -> Boolean
+    ) {
+        if (updateDownloadStateFlow.value is UpdateDownloadState.Downloading) return
+
+        val target = update
+            ?: (appUpdateStatusFlow.value as? AppUpdateStatus.UpdateAvailable)
+            ?: prefs.getPendingUpdateIfNewer(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            ?: return
+
+        val url = target.downloadUrl.trim()
+        if (!AppUpdateInstaller.isLikelyDirectApkUrl(url)) {
+            if (!openBrowserFallback(url)) {
+                snackbarFlow.value = "Impossible d'ouvrir le lien de téléchargement."
             }
+            return
         }
+
+        val app = getApplication<Application>()
+        updateDownloadStateFlow.value = UpdateDownloadState.Downloading(
+            versionName = target.latestVersionName,
+            progressPercent = 0
+        )
+
+        viewModelScope.launch {
+            val downloadResult = AppUpdateInstaller.downloadApk(
+                context = app,
+                downloadUrl = url,
+                userAgentVersion = BuildConfig.VERSION_NAME
+            ) { percent ->
+                updateDownloadStateFlow.value = UpdateDownloadState.Downloading(
+                    versionName = target.latestVersionName,
+                    progressPercent = percent
+                )
+            }
+
+            downloadResult.fold(
+                onSuccess = { apkFile ->
+                    if (AppUpdateInstaller.canInstallPackages(app)) {
+                        updateDownloadStateFlow.value = UpdateDownloadState.ReadyToInstall(
+                            versionName = target.latestVersionName,
+                            apkFilePath = apkFile.absolutePath
+                        )
+                        AppUpdateInstaller.launchApkInstall(app, apkFile).onFailure {
+                            updateDownloadStateFlow.value = UpdateDownloadState.Error(
+                                versionName = target.latestVersionName,
+                                message = "Téléchargement prêt, mais impossible d'ouvrir l'installateur.",
+                                fallbackUrl = url
+                            )
+                        }
+                    } else {
+                        updateDownloadStateFlow.value = UpdateDownloadState.NeedsInstallPermission(
+                            versionName = target.latestVersionName,
+                            apkFilePath = apkFile.absolutePath
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateDownloadStateFlow.value = UpdateDownloadState.Error(
+                        versionName = target.latestVersionName,
+                        message = err.message ?: "Échec du téléchargement de la mise à jour.",
+                        fallbackUrl = url
+                    )
+                }
+            )
+        }
+    }
+
+    fun installDownloadedApk(apkFilePath: String, versionName: String) {
+        val app = getApplication<Application>()
+        if (!AppUpdateInstaller.canInstallPackages(app)) {
+            updateDownloadStateFlow.value = UpdateDownloadState.NeedsInstallPermission(
+                versionName = versionName,
+                apkFilePath = apkFilePath
+            )
+            return
+        }
+        val file = File(apkFilePath)
+        if (!file.exists()) {
+            updateDownloadStateFlow.value = UpdateDownloadState.Idle
+            snackbarFlow.value = "Fichier expiré, veuillez relancer le téléchargement."
+            return
+        }
+        AppUpdateInstaller.launchApkInstall(app, file).onFailure {
+            snackbarFlow.value = "Impossible d'ouvrir l'installateur Android."
+        }
+    }
+
+    fun resumePendingApkInstallIfAuthorized() {
+        val pending = updateDownloadStateFlow.value as? UpdateDownloadState.NeedsInstallPermission
+            ?: return
+        val app = getApplication<Application>()
+        if (!AppUpdateInstaller.canInstallPackages(app)) return
+        val file = File(pending.apkFilePath)
+        if (!file.exists()) {
+            updateDownloadStateFlow.value = UpdateDownloadState.Idle
+            return
+        }
+        updateDownloadStateFlow.value = UpdateDownloadState.ReadyToInstall(
+            versionName = pending.versionName,
+            apkFilePath = pending.apkFilePath
+        )
+        AppUpdateInstaller.launchApkInstall(app, file).onFailure {
+            snackbarFlow.value = "Touchez « Installer maintenant » pour terminer la mise à jour."
+        }
+    }
+
+    fun handleNotificationUpdateAction(
+        startDownloadNow: Boolean,
+        openBrowserFallback: (String) -> Boolean
+    ) {
+        openSettingsAtUpdate()
+        if (!startDownloadNow) return
+
+        val cached = (appUpdateStatusFlow.value as? AppUpdateStatus.UpdateAvailable)
+            ?: prefs.getPendingUpdateIfNewer(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+        if (cached != null) {
+            prefs.dismissedUpdateVersion = ""
+            systemSnapshotFlow.value = systemSnapshotFlow.value.copy(dismissedUpdateVersion = "")
+            appUpdateStatusFlow.value = cached
+            startInAppUpdate(cached, openBrowserFallback)
+        } else {
+            checkForAppUpdates()
+        }
+    }
+
+    fun checkForAppUpdates() {
         prefs.dismissedUpdateVersion = ""
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(dismissedUpdateVersion = "")
+        if (updateDownloadStateFlow.value !is UpdateDownloadState.Downloading) {
+            updateDownloadStateFlow.value = UpdateDownloadState.Idle
+        }
         val sourceToUse = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
         appUpdateStatusFlow.value = AppUpdateStatus.Checking
         viewModelScope.launch {
+            if (sourceToUse.isBlank()) {
+                delay(280L)
+                val now = System.currentTimeMillis()
+                prefs.lastUpdateCheckAtMillis = now
+                prefs.clearPendingUpdate()
+                systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
+                appUpdateStatusFlow.value = AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
+                return@launch
+            }
+
             val result = AppUpdateChecker.checkForUpdate(
                 rawSource = sourceToUse,
                 currentVersionCode = BuildConfig.VERSION_CODE,
                 currentVersionName = BuildConfig.VERSION_NAME
             )
-            when (result) {
+            val now = System.currentTimeMillis()
+            val cleanResult = when (result) {
                 is AppUpdateStatus.UpdateAvailable -> {
-                    prefs.lastUpdateCheckAtMillis = System.currentTimeMillis()
+                    prefs.lastUpdateCheckAtMillis = now
                     prefs.savePendingUpdate(result)
+                    systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
+                    result
                 }
 
                 is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
-                    prefs.lastUpdateCheckAtMillis = System.currentTimeMillis()
+                    prefs.lastUpdateCheckAtMillis = now
                     prefs.clearPendingUpdate()
+                    systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
+                    AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
                 }
 
-                else -> Unit
+                else -> result
             }
-            appUpdateStatusFlow.value = result
+            appUpdateStatusFlow.value = cleanResult
         }
     }
 

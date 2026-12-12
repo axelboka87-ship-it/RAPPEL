@@ -79,8 +79,10 @@ class RappelPreferences(context: Context) {
             prefs.edit().putString(KEY_UPDATE_SOURCE_URL, value.trim().take(300)).apply()
         }
 
-    fun effectiveUpdateSourceUrl(defaultSource: String): String =
-        updateSourceUrl.ifBlank { defaultSource.trim() }
+    fun effectiveUpdateSourceUrl(defaultSource: String): String {
+        val builtIn = defaultSource.trim()
+        return builtIn.ifEmpty { updateSourceUrl }
+    }
 
     var lastUpdateCheckAtMillis: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT, 0L)
@@ -154,6 +156,26 @@ class RappelPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_GENTLE_NOTIFICATIONS_ENABLED, value).apply()
         }
 
+    var upcomingReminderWindowHours: Int
+        get() = prefs.getInt(KEY_UPCOMING_WINDOW_HOURS, DEFAULT_UPCOMING_WINDOW_HOURS)
+            .coerceIn(MIN_UPCOMING_WINDOW_HOURS, MAX_UPCOMING_WINDOW_HOURS)
+        set(value) {
+            prefs.edit().putInt(
+                KEY_UPCOMING_WINDOW_HOURS,
+                value.coerceIn(MIN_UPCOMING_WINDOW_HOURS, MAX_UPCOMING_WINDOW_HOURS)
+            ).apply()
+        }
+
+    var upcomingReminderIntervalMinutes: Int
+        get() = prefs.getInt(KEY_UPCOMING_INTERVAL_MINUTES, DEFAULT_UPCOMING_INTERVAL_MINUTES)
+            .coerceIn(MIN_UPCOMING_INTERVAL_MINUTES, MAX_UPCOMING_INTERVAL_MINUTES)
+        set(value) {
+            prefs.edit().putInt(
+                KEY_UPCOMING_INTERVAL_MINUTES,
+                value.coerceIn(MIN_UPCOMING_INTERVAL_MINUTES, MAX_UPCOMING_INTERVAL_MINUTES)
+            ).apply()
+        }
+
     var lastGentleDigestDayKey: String
         get() = prefs.getString(KEY_LAST_GENTLE_DIGEST_DAY, "") ?: ""
         set(value) {
@@ -192,6 +214,8 @@ class RappelPreferences(context: Context) {
         private const val KEY_CACHED_UPDATE_DOWNLOAD_URL = "cached_update_download_url"
         private const val KEY_CACHED_UPDATE_NOTES = "cached_update_notes"
         private const val KEY_GENTLE_NOTIFICATIONS_ENABLED = "gentle_notifications_enabled"
+        private const val KEY_UPCOMING_WINDOW_HOURS = "upcoming_window_hours"
+        private const val KEY_UPCOMING_INTERVAL_MINUTES = "upcoming_interval_minutes"
         private const val KEY_LAST_GENTLE_DIGEST_DAY = "last_gentle_digest_day"
         private const val KEY_LAST_GENTLE_SENT_AT = "last_gentle_sent_at"
         private const val KEY_LAST_PRE_REMINDER_KEY = "last_pre_reminder_key"
@@ -203,6 +227,14 @@ class RappelPreferences(context: Context) {
         const val MIN_RELANCE_COUNT = 1
         const val MAX_RELANCE_COUNT = 99
         const val DEFAULT_MAX_RELANCE_COUNT = 12
+
+        const val MIN_UPCOMING_WINDOW_HOURS = 2
+        const val MAX_UPCOMING_WINDOW_HOURS = 48
+        const val DEFAULT_UPCOMING_WINDOW_HOURS = 6
+
+        const val MIN_UPCOMING_INTERVAL_MINUTES = 5
+        const val MAX_UPCOMING_INTERVAL_MINUTES = 240
+        const val DEFAULT_UPCOMING_INTERVAL_MINUTES = 30
 
         const val DEFAULT_MORNING_HOUR = 9
         const val DEFAULT_BACKGROUND_ID = "FOREST"

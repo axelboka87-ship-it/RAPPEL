@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.example.data.local.RappelPreferences
 import com.example.data.model.TaskAlarmSlot
 import com.example.data.model.TaskEntity
@@ -16,18 +17,18 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Planifie et génère les notifications simples occasionnelles (style opérateur mobile) :
+ * Planifie et génère les notifications simples et préventives (sans alarme en boucle) :
  * - Résumé doux du jour (max 1 fois/jour à l'heure matinale choisie)
- * - Pré-rappel discret ~30 min avant une échéance importante
- * Sans alarme sonore en boucle, sur un canal séparé avec garde-fous anti-spam.
+ * - Pré-rappels réguliers avant chaque échéance selon la fenêtre (2..48 h) et l'intervalle (5..240 min) choisis
  */
 object GentleNotificationPlanner {
 
-    private const val PRE_REMINDER_LEAD_MILLIS = 30 * 60_000L
-    private const val MIN_WINDOW_BEFORE_ALARM_MILLIS = 35 * 60_000L
-    private const val MAX_LOOKAHEAD_MILLIS = 36 * 60 * 60_000L
-    private const val ALARM_CONFLICT_MARGIN_MILLIS = 20 * 60_000L
-    private const val COOLDOWN_MILLIS = 90 * 60_000L
+    private const val MIN_GAP_BEFORE_ALARM_MILLIS = 4 * 60_000L
+    private const val MAX_LOOKAHEAD_MILLIS = 54 * 60 * 60_000L
+    private const val ALARM_CONFLICT_MARGIN_MILLIS = 3 * 60_000L
+    private const val DIGEST_COOLDOWN_MILLIS = 90 * 60_000L
+    private const val PRE_REMINDER_ANTI_BURST_MILLIS = 45_000L
+    private const val TICK_PAST_GRACE_MILLIS = 30_000L
 
     fun dayKey(millis: Long = System.currentTimeMillis()): String {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
@@ -85,11 +86,28 @@ object GentleNotificationPlanner {
         return title to body
     }
 
+    fun formatPreReminderCountdown(remainingMillis: Long): String {
+        val safeMinutes = ((remainingMillis.coerceAtLeast(60_000L)) + 29_999L) / 60_000L
+        val hours = safeMinutes / 60L
+        val mins = safeMinutes % 60L
+        return when {
+            hours >= 24L -> {
+                val days = hours / 24L
+                val remHours = hours % 24L
+                if (remHours == 0L) "dans $days j" else "dans $days j ${remHours} h"
+            }
+            hours > 0L && mins == 0L -> "dans $hours h"
+            hours > 0L -> String.format(Locale.FRENCH, "dans %d h %02d", hours, mins)
+            else -> "dans $safeMinutes min"
+        }
+    }
+
     fun buildPreReminderCopy(
         userName: String,
         task: TaskEntity,
         slotMinute: Int,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        triggerAtMillis: Long? = null
     ): Pair<String, String> {
         val cleanName = userName.trim().substringBefore(' ')
         val timeLabel = TaskAlarmSlot.formatMinuteOfDay(slotMinute)
@@ -101,13 +119,56 @@ object GentleNotificationPlanner {
             1L -> " (dernier jour demain)"
             else -> ""
         }
-        val title = "Rappel doux · À $timeLabel"
+        val countdownText = triggerAtMillis?.let { trigger ->
+            val diff = trigger - nowMillis
+            if (diff > 60_000L) formatPreReminderCountdown(diff) else "bientôt"
+        } ?: "bientôt"
+
+        val title = "Rappel à venir · $timeLabel"
         val body = if (cleanName.isNotEmpty()) {
-            "$cleanName, « ${task.title} » approche dans 30 min$deadlineNote."
+            "$cleanName, « ${task.title} » est prévu $countdownText (à $timeLabel)$deadlineNote."
         } else {
-            "« ${task.title} » est prévu à $timeLabel$deadlineNote."
+            "« ${task.title} » est prévu $countdownText (à $timeLabel)$deadlineNote."
         }
         return title to body
+    }
+
+    fun computeRegularPreReminderTicks(
+        triggerAtMillis: Long,
+        windowHours: Int,
+        intervalMinutes: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<Long> {
+        val safeWindowHours = windowHours.coerceIn(
+            RappelPreferences.MIN_UPCOMING_WINDOW_HOURS,
+            RappelPreferences.MAX_UPCOMING_WINDOW_HOURS
+        )
+        val safeIntervalMinutes = intervalMinutes.coerceIn(
+            RappelPreferences.MIN_UPCOMING_INTERVAL_MINUTES,
+            RappelPreferences.MAX_UPCOMING_INTERVAL_MINUTES
+        )
+        val windowMillis = safeWindowHours * 60 * 60_000L
+        val intervalMillis = safeIntervalMinutes * 60_000L
+        if (triggerAtMillis <= nowMillis) return emptyList()
+
+        val minTick = nowMillis - TICK_PAST_GRACE_MILLIS
+        val maxTick = triggerAtMillis - MIN_GAP_BEFORE_ALARM_MILLIS
+        val windowStart = triggerAtMillis - windowMillis
+        if (maxTick < minTick) return emptyList()
+
+        val ticks = ArrayList<Long>()
+        var k = 1L
+        while (true) {
+            val offset = k * intervalMillis
+            if (offset > windowMillis) break
+            val tick = triggerAtMillis - offset
+            if (tick in minTick..maxTick && tick >= windowStart) {
+                ticks.add(tick)
+            }
+            k++
+        }
+        ticks.sort()
+        return ticks
     }
 
     fun canSendGentleNotification(
@@ -118,7 +179,18 @@ object GentleNotificationPlanner {
         if (!prefs.gentleNotificationsEnabled) return false
         if (isRingtoneActive) return false
         val lastSent = prefs.lastGentleSentAtMillis
-        return lastSent <= 0L || (nowMillis - lastSent) >= COOLDOWN_MILLIS
+        return lastSent <= 0L || (nowMillis - lastSent) >= DIGEST_COOLDOWN_MILLIS
+    }
+
+    fun canSendPreReminder(
+        prefs: RappelPreferences,
+        nowMillis: Long = System.currentTimeMillis(),
+        isRingtoneActive: Boolean = false
+    ): Boolean {
+        if (!prefs.gentleNotificationsEnabled) return false
+        if (isRingtoneActive) return false
+        val lastSent = prefs.lastGentleSentAtMillis
+        return lastSent <= 0L || (nowMillis - lastSent) >= PRE_REMINDER_ANTI_BURST_MILLIS
     }
 
     fun syncGentleSchedule(
@@ -143,19 +215,24 @@ object GentleNotificationPlanner {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, digestTarget, digestPi)
         }
 
-        // 2. Au plus 1 pré-rappel doux sur la prochaine échéance éligible sans conflit
-        val candidate = selectNextPreReminderCandidate(activeTasks, prefs, nowMillis)
+        // 2. Prochain pré-rappel régulier parmi toutes les échéances à venir
+        val candidate = selectNextPreReminderCandidate(
+            activeTasks = activeTasks,
+            windowHours = prefs.upcomingReminderWindowHours,
+            intervalMinutes = prefs.upcomingReminderIntervalMinutes,
+            lastPreReminderKey = prefs.lastPreReminderKey,
+            nowMillis = nowMillis
+        )
         if (candidate != null) {
-            val (task, slotIndex, slot, preTriggerMillis) = candidate
             val prePi = buildPreReminderPendingIntent(
                 context = context,
-                taskId = task.id,
-                slotIndex = slotIndex,
-                slotMinute = slot.normalizedMinute
+                taskId = candidate.task.id,
+                slotIndex = candidate.slotIndex,
+                slotMinute = candidate.slot.normalizedMinute,
+                tickMillis = candidate.preTriggerMillis
             )
-            runCatching {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, preTriggerMillis, prePi)
-            }
+            val triggerAt = maxOf(candidate.preTriggerMillis, nowMillis + 2_000L)
+            scheduleExactOrIdle(alarmManager, triggerAt, prePi)
         }
     }
 
@@ -181,12 +258,15 @@ object GentleNotificationPlanner {
         val task: TaskEntity,
         val slotIndex: Int,
         val slot: TaskAlarmSlot,
-        val preTriggerMillis: Long
+        val preTriggerMillis: Long,
+        val triggerAtMillis: Long
     )
 
     internal fun selectNextPreReminderCandidate(
         activeTasks: List<TaskEntity>,
-        prefs: RappelPreferences,
+        windowHours: Int,
+        intervalMinutes: Int,
+        lastPreReminderKey: String,
         nowMillis: Long = System.currentTimeMillis()
     ): PreReminderCandidate? {
         val allTriggers = activeTasks
@@ -196,7 +276,6 @@ object GentleNotificationPlanner {
             }
 
         var best: PreReminderCandidate? = null
-        val today = dayKey(nowMillis)
 
         for (task in activeTasks) {
             if (task.isCompleted) continue
@@ -205,32 +284,79 @@ object GentleNotificationPlanner {
                 if (slot.isDoneForCycle) return@forEachIndexed
                 val triggerAt = RecurrenceEngine.slotTriggerAtMillis(task, slot)
                 val delta = triggerAt - nowMillis
-                if (delta < MIN_WINDOW_BEFORE_ALARM_MILLIS || delta > MAX_LOOKAHEAD_MILLIS) {
+                if (delta <= MIN_GAP_BEFORE_ALARM_MILLIS || delta > MAX_LOOKAHEAD_MILLIS) {
                     return@forEachIndexed
                 }
 
-                // Priorité aux tâches avec date limite proche ou créneaux planifiés à distance
-                val hasUpcomingDeadline = task.deadlineAtMillis != null &&
-                    RecurrenceEngine.daysUntilDeadlineDay(task.deadlineAtMillis, nowMillis) <= 2L
-                val isFarEnough = delta >= 90 * 60_000L
-                if (!hasUpcomingDeadline && !isFarEnough) return@forEachIndexed
+                val ticks = computeRegularPreReminderTicks(
+                    triggerAtMillis = triggerAt,
+                    windowHours = windowHours,
+                    intervalMinutes = intervalMinutes,
+                    nowMillis = nowMillis
+                )
+                for (tickAt in ticks) {
+                    val key = preReminderKey(task.id, slot.normalizedMinute, tickAt)
+                    if (lastPreReminderKey == key) continue
 
-                val preTrigger = triggerAt - PRE_REMINDER_LEAD_MILLIS
-                val key = "${task.id}_${slot.normalizedMinute}_$today"
-                if (prefs.lastPreReminderKey == key) return@forEachIndexed
+                    // Éviter toute superposition immédiate avec une autre alarme sonore principale
+                    val clashesWithOtherAlarm = allTriggers.any { other ->
+                        other != triggerAt && abs(other - tickAt) < ALARM_CONFLICT_MARGIN_MILLIS
+                    }
+                    if (clashesWithOtherAlarm) continue
 
-                // Éviter tout conflit proche d'une vraie alarme (hors celle qu'on pré-rappelle)
-                val clashesWithOtherAlarm = allTriggers.any { other ->
-                    other != triggerAt && abs(other - preTrigger) < ALARM_CONFLICT_MARGIN_MILLIS
-                }
-                if (clashesWithOtherAlarm) return@forEachIndexed
-
-                if (best == null || preTrigger < best.preTriggerMillis) {
-                    best = PreReminderCandidate(task, idx, slot, preTrigger)
+                    if (best == null || tickAt < best.preTriggerMillis) {
+                        best = PreReminderCandidate(
+                            task = task,
+                            slotIndex = idx,
+                            slot = slot,
+                            preTriggerMillis = tickAt,
+                            triggerAtMillis = triggerAt
+                        )
+                    }
+                    break
                 }
             }
         }
         return best
+    }
+
+    fun preReminderKey(taskId: Long, slotMinute: Int, tickMillis: Long): String {
+        return "${taskId}_${slotMinute}_$tickMillis"
+    }
+
+    private fun scheduleExactOrIdle(
+        alarmManager: AlarmManager,
+        triggerAtMillis: Long,
+        pendingIntent: PendingIntent
+    ) {
+        try {
+            val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+            if (canExact) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            }
+        } catch (_: SecurityException) {
+            runCatching {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            }
+        }
     }
 
     private fun cancelDailyDigest(context: Context, alarmManager: AlarmManager) {
@@ -289,7 +415,8 @@ object GentleNotificationPlanner {
         context: Context,
         taskId: Long,
         slotIndex: Int,
-        slotMinute: Int
+        slotMinute: Int,
+        tickMillis: Long
     ): PendingIntent {
         val safeSlotIndex = slotIndex.coerceIn(0, NotificationHelper.MAX_SLOTS - 1)
         val intent = Intent(context, ReminderReceiver::class.java).apply {
@@ -297,6 +424,7 @@ object GentleNotificationPlanner {
             putExtra(ReminderReceiver.EXTRA_TASK_ID, taskId)
             putExtra(ReminderReceiver.EXTRA_SLOT_INDEX, safeSlotIndex)
             putExtra(ReminderReceiver.EXTRA_SLOT_MINUTE, slotMinute)
+            putExtra(ReminderReceiver.EXTRA_TICK_MILLIS, tickMillis)
         }
         return PendingIntent.getBroadcast(
             context,

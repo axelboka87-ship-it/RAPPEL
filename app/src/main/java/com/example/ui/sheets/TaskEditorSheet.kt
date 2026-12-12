@@ -1087,7 +1087,7 @@ private fun MultiAlarmTimesSection(
                         if (timesMinutes.size > 1) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .clickable { onRemoveTimeAt(index) }
                                     .testTag("remove_time_slot_$index"),
@@ -1288,7 +1288,7 @@ private fun StepperCircleButton(
     val colors = rappelColors
     Surface(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,

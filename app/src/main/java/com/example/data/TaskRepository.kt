@@ -270,5 +270,17 @@ class TaskRepository(
         prefs.gentleNotificationsEnabled = enabled
     }
 
+    fun getUpcomingReminderWindowHours(): Int = prefs.upcomingReminderWindowHours
+
+    fun setUpcomingReminderWindowHours(hours: Int) {
+        prefs.upcomingReminderWindowHours = hours
+    }
+
+    fun getUpcomingReminderIntervalMinutes(): Int = prefs.upcomingReminderIntervalMinutes
+
+    fun setUpcomingReminderIntervalMinutes(minutes: Int) {
+        prefs.upcomingReminderIntervalMinutes = minutes
+    }
+
     fun canScheduleExactAlarms(): Boolean = scheduler.canScheduleExactAlarms()
 }
