@@ -194,6 +194,18 @@ class RappelPreferences(context: Context) {
             prefs.edit().putLong(KEY_LAST_GENTLE_SENT_AT, value).apply()
         }
 
+    var lastDailyDigestSentAtMillis: Long
+        get() = prefs.getLong(KEY_LAST_DAILY_DIGEST_SENT_AT, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LAST_DAILY_DIGEST_SENT_AT, value).apply()
+        }
+
+    var lastPreReminderSentAtMillis: Long
+        get() = prefs.getLong(KEY_LAST_PRE_REMINDER_SENT_AT, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LAST_PRE_REMINDER_SENT_AT, value).apply()
+        }
+
     var lastPreReminderKey: String
         get() = prefs.getString(KEY_LAST_PRE_REMINDER_KEY, "") ?: ""
         set(value) {
@@ -225,6 +237,8 @@ class RappelPreferences(context: Context) {
         private const val KEY_UPCOMING_INTERVAL_MINUTES = "upcoming_interval_minutes"
         private const val KEY_LAST_GENTLE_DIGEST_DAY = "last_gentle_digest_day"
         private const val KEY_LAST_GENTLE_SENT_AT = "last_gentle_sent_at"
+        private const val KEY_LAST_DAILY_DIGEST_SENT_AT = "last_daily_digest_sent_at"
+        private const val KEY_LAST_PRE_REMINDER_SENT_AT = "last_pre_reminder_sent_at"
         private const val KEY_LAST_PRE_REMINDER_KEY = "last_pre_reminder_key"
 
         const val MIN_RELANCE_MINUTES = 1

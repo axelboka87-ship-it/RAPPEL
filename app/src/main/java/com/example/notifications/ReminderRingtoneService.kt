@@ -360,12 +360,11 @@ class ReminderRingtoneService : Service() {
         }
 
         fun stopIfMatches(context: Context, taskId: Long, slotMinute: Int = -1) {
-            if (!isRinging) return
             val activeId = currentTaskId
             val activeMinute = currentSlotMinute
             val matchesTask = taskId <= 0L || activeId == null || activeId == taskId
             val matchesSlot = slotMinute < 0 || activeMinute < 0 || activeMinute == slotMinute
-            if (matchesTask && matchesSlot) {
+            if ((isRinging || activeId == null) && matchesTask && matchesSlot) {
                 stop(context)
             }
         }

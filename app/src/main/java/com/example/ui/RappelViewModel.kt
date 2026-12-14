@@ -120,6 +120,7 @@ data class RappelUiState(
     val hasNotificationPermission: Boolean = true,
     val canUseFullScreenIntent: Boolean = true,
     val lastUpdateCheckAtMillis: Long = 0L,
+    val hasConfiguredUpdateSource: Boolean = true,
     val appUpdateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val bannerUpdateAvailable: AppUpdateStatus.UpdateAvailable? = null,
     val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
@@ -144,6 +145,7 @@ private data class SystemSnapshot(
     val canUseFullScreenIntent: Boolean = true,
     val dismissedUpdateVersion: String = "",
     val lastUpdateCheckAtMillis: Long = 0L,
+    val hasConfiguredUpdateSource: Boolean = true,
     val lastSeenAppVersionCode: Int = 0
 )
 
@@ -180,6 +182,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             upcomingReminderIntervalMinutes = prefs.upcomingReminderIntervalMinutes,
             dismissedUpdateVersion = prefs.dismissedUpdateVersion,
             lastUpdateCheckAtMillis = prefs.lastUpdateCheckAtMillis,
+            hasConfiguredUpdateSource = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE).isNotBlank(),
             lastSeenAppVersionCode = prefs.lastSeenAppVersionCode
         )
     )
@@ -351,6 +354,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             hasNotificationPermission = sys.hasNotificationPermission,
             canUseFullScreenIntent = sys.canUseFullScreenIntent,
             lastUpdateCheckAtMillis = sys.lastUpdateCheckAtMillis,
+            hasConfiguredUpdateSource = sys.hasConfiguredUpdateSource,
             appUpdateStatus = overlay.appUpdateStatus,
             bannerUpdateAvailable = (overlay.appUpdateStatus as? AppUpdateStatus.UpdateAvailable)
                 ?.takeIf { it.latestVersionName != sys.dismissedUpdateVersion },
@@ -366,6 +370,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             selectedBackground = systemSnapshotFlow.value.selectedBackground,
             blurIntensity = systemSnapshotFlow.value.blurIntensity,
             selectedNotificationSound = systemSnapshotFlow.value.selectedNotificationSound,
+            hasConfiguredUpdateSource = systemSnapshotFlow.value.hasConfiguredUpdateSource,
             currentClockTime = FrenchDateFormatter.formatSystemClockTime(application),
             tutorialStep = if (!prefs.hasCompletedTutorial) 1 else null
         )
@@ -378,12 +383,14 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val fullScreen = NotificationHelper.canUseFullScreenIntent(app)
         val lastCheck = prefs.lastUpdateCheckAtMillis
         val dismissed = prefs.dismissedUpdateVersion
+        val hasSource = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE).isNotBlank()
         systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
             canScheduleExactAlarms = exact,
             hasNotificationPermission = notif,
             canUseFullScreenIntent = fullScreen,
             lastUpdateCheckAtMillis = lastCheck,
-            dismissedUpdateVersion = dismissed
+            dismissedUpdateVersion = dismissed,
+            hasConfiguredUpdateSource = hasSource
         )
     }
 
@@ -954,12 +961,19 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
 
-                is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
+                is AppUpdateStatus.UpToDate -> {
                     prefs.lastUpdateCheckAtMillis = now
                     prefs.clearPendingUpdate()
                     systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
                     if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
                         appUpdateStatusFlow.value = AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
+                    }
+                }
+
+                AppUpdateStatus.SourceNotConfigured -> {
+                    prefs.clearPendingUpdate()
+                    if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
+                        appUpdateStatusFlow.value = AppUpdateStatus.SourceNotConfigured
                     }
                 }
 
@@ -1118,15 +1132,14 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             updateDownloadStateFlow.value = UpdateDownloadState.Idle
         }
         val sourceToUse = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
+        val hasSource = sourceToUse.isNotBlank()
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(hasConfiguredUpdateSource = hasSource)
         appUpdateStatusFlow.value = AppUpdateStatus.Checking
         viewModelScope.launch {
-            if (sourceToUse.isBlank()) {
-                delay(280L)
-                val now = System.currentTimeMillis()
-                prefs.lastUpdateCheckAtMillis = now
+            if (!hasSource) {
+                delay(240L)
                 prefs.clearPendingUpdate()
-                systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
-                appUpdateStatusFlow.value = AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
+                appUpdateStatusFlow.value = AppUpdateStatus.SourceNotConfigured
                 return@launch
             }
 
@@ -1144,11 +1157,16 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                     result
                 }
 
-                is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
+                is AppUpdateStatus.UpToDate -> {
                     prefs.lastUpdateCheckAtMillis = now
                     prefs.clearPendingUpdate()
                     systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
-                    AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
+                    result
+                }
+
+                AppUpdateStatus.SourceNotConfigured -> {
+                    prefs.clearPendingUpdate()
+                    AppUpdateStatus.SourceNotConfigured
                 }
 
                 else -> result

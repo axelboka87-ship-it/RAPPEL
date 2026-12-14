@@ -3,9 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +31,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,20 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.TaskEntity
 import com.example.ui.AllTasksFilter
 import com.example.ui.RappelUiState
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.TaskCard
 import com.example.ui.components.UpdateAvailableBannerCard
-import com.example.ui.components.rememberCachedSmallIconBitmap
 import com.example.ui.theme.rappelColors
 
 @Composable
@@ -155,7 +148,6 @@ fun AllTasksScreen(
     }
 
     val listState = rememberLazyListState()
-    val headerBadgeBitmap = rememberCachedSmallIconBitmap(resId = R.drawable.ic_launcher_user_art)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val horizontalPad = when {
@@ -182,40 +174,21 @@ fun AllTasksScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.accentContainer)
-                                    .border(1.dp, colors.glassBorder, RoundedCornerShape(10.dp))
-                            ) {
-                                headerBadgeBitmap?.let { badge ->
-                                    Image(
-                                        bitmap = badge,
-                                        contentDescription = "Icône Rappel",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(
-                                    text = "MES TÂCHES",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textSecondary
-                                )
-                                if (state.currentClockTime.isNotEmpty()) {
-                                    Text(
-                                        text = state.currentClockTime,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.accentPrimary
-                                    )
-                                }
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tout voir",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = when (displayedTasks.size) {
+                                    0 -> "Aucun rappel"
+                                    1 -> "1 rappel"
+                                    else -> "${displayedTasks.size} rappels"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,21 +250,6 @@ fun AllTasksScreen(
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "Tout voir",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = colors.textPrimary
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = colors.glassBorderSubtle
-                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 

@@ -21,8 +21,22 @@ android {
       ?.trim()
       ?.takeIf { it.isNotEmpty() }
       ?: "1.1.0"
+    val envFileUpdateSource = rootProject.file(".env")
+      .takeIf { it.isFile }
+      ?.readLines()
+      ?.asSequence()
+      ?.map { it.trim() }
+      ?.firstOrNull { line ->
+        line.isNotEmpty() && !line.startsWith("#") && line.startsWith("RAPPEL_UPDATE_SOURCE=")
+      }
+      ?.substringAfter("=")
+      ?.trim()
+      ?.trim('"', '\'')
+      ?.takeIf { it.isNotEmpty() }
+
     val defaultUpdateSource = ((project.findProperty("RAPPEL_UPDATE_SOURCE") as? String)
       ?: System.getenv("RAPPEL_UPDATE_SOURCE")
+      ?: envFileUpdateSource
       ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
 
     versionCode = ciVersionCode

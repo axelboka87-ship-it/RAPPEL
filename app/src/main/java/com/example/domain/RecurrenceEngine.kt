@@ -242,7 +242,7 @@ object RecurrenceEngine {
             }
         }
         return syncTaskSummaryFromSlots(
-            task = task.copy(isCompleted = false),
+            task = task.copy(isCompleted = false, completedAtMillis = null),
             slots = updatedSlots,
             baseDateMillis = task.dueAtMillis,
             timeZone = timeZone

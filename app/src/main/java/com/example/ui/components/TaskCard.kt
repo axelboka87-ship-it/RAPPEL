@@ -69,9 +69,9 @@ fun TaskCard(
 ) {
     val colors = rappelColors
     val borderColor = when {
-        task.isCompleted -> colors.glassBorderSubtle
-        isOverdue -> colors.overdueAmber.copy(alpha = 0.45f)
-        else -> colors.glassBorder
+        task.isCompleted -> colors.glassBorderSubtle.copy(alpha = 0.6f)
+        isOverdue -> colors.overdueAmber.copy(alpha = 0.38f)
+        else -> colors.glassBorderSubtle
     }
 
     val fillColor = if (task.isCompleted) {
@@ -246,6 +246,57 @@ fun TaskCard(
                             )
                         }
                     }
+
+                    if (!task.isCompleted && task.deadlineAtMillis != null) {
+                        val deadlineBadge = remember(task.deadlineAtMillis, nowMillis) {
+                            FrenchDateFormatter.formatDeadlineBadge(
+                                deadlineAtMillis = task.deadlineAtMillis,
+                                nowMillis = nowMillis
+                            )
+                        }
+                        val badgeColor = when (deadlineBadge.urgency) {
+                            FrenchDateFormatter.DeadlineUrgency.EXPIRED -> colors.dangerCoral
+                            FrenchDateFormatter.DeadlineUrgency.URGENT -> colors.overdueAmber
+                            FrenchDateFormatter.DeadlineUrgency.UPCOMING -> colors.accentPrimary
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Flag,
+                                contentDescription = null,
+                                tint = badgeColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = deadlineBadge.label,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = badgeColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (!task.isCompleted && task.nagCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = null,
+                                tint = colors.overdueAmber,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Relance (${task.nagCount})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.overdueAmber
+                            )
+                        }
+                    }
                 }
 
                 val resolvedSlots = remember(
@@ -306,61 +357,6 @@ fun TaskCard(
                     }
                 }
 
-                if (!task.isCompleted && task.deadlineAtMillis != null) {
-                    val deadlineBadge = remember(task.deadlineAtMillis, nowMillis) {
-                        FrenchDateFormatter.formatDeadlineBadge(
-                            deadlineAtMillis = task.deadlineAtMillis,
-                            nowMillis = nowMillis
-                        )
-                    }
-                    val badgeColor = when (deadlineBadge.urgency) {
-                        FrenchDateFormatter.DeadlineUrgency.EXPIRED -> colors.dangerCoral
-                        FrenchDateFormatter.DeadlineUrgency.URGENT -> colors.overdueAmber
-                        FrenchDateFormatter.DeadlineUrgency.UPCOMING -> colors.accentPrimary
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Flag,
-                            contentDescription = null,
-                            tint = badgeColor,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = deadlineBadge.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = badgeColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (!task.isCompleted && task.nagCount > 0) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NotificationsActive,
-                            contentDescription = null,
-                            tint = colors.overdueAmber,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "Relance active (${task.nagCount})",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                            color = colors.overdueAmber
-                        )
-                    }
-                }
             }
 
             // Badge étiquette + actions contextuelles (Reporter pour active, Reconduire / Supprimer pour accomplie)
@@ -375,20 +371,20 @@ fun TaskCard(
                         border = BorderStroke(
                             width = 1.dp,
                             color = if (isOverdue && !task.isCompleted) {
-                                colors.overdueAmber.copy(alpha = 0.35f)
+                                colors.overdueAmber.copy(alpha = 0.30f)
                             } else {
                                 colors.glassBorderSubtle
                             }
                         )
                     ) {
                         Text(
-                            text = task.tagLabel.uppercase(),
+                            text = task.tagLabel.trim(),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                letterSpacing = 0.8.sp
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
                             ),
                             color = if (isOverdue && !task.isCompleted) colors.overdueAmber else colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             maxLines = 1
                         )
                     }

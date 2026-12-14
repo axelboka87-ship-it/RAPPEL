@@ -171,6 +171,16 @@ object GentleNotificationPlanner {
         return ticks
     }
 
+    fun isDailyDigestCooldownElapsed(
+        lastDigestSentAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean = lastDigestSentAtMillis <= 0L || (nowMillis - lastDigestSentAtMillis) >= DIGEST_COOLDOWN_MILLIS
+
+    fun isPreReminderCooldownElapsed(
+        lastPreReminderSentAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean = lastPreReminderSentAtMillis <= 0L || (nowMillis - lastPreReminderSentAtMillis) >= PRE_REMINDER_ANTI_BURST_MILLIS
+
     fun canSendGentleNotification(
         prefs: RappelPreferences,
         nowMillis: Long = System.currentTimeMillis(),
@@ -178,8 +188,7 @@ object GentleNotificationPlanner {
     ): Boolean {
         if (!prefs.gentleNotificationsEnabled) return false
         if (isRingtoneActive) return false
-        val lastSent = prefs.lastGentleSentAtMillis
-        return lastSent <= 0L || (nowMillis - lastSent) >= DIGEST_COOLDOWN_MILLIS
+        return isDailyDigestCooldownElapsed(prefs.lastDailyDigestSentAtMillis, nowMillis)
     }
 
     fun canSendPreReminder(
@@ -189,8 +198,7 @@ object GentleNotificationPlanner {
     ): Boolean {
         if (!prefs.gentleNotificationsEnabled) return false
         if (isRingtoneActive) return false
-        val lastSent = prefs.lastGentleSentAtMillis
-        return lastSent <= 0L || (nowMillis - lastSent) >= PRE_REMINDER_ANTI_BURST_MILLIS
+        return isPreReminderCooldownElapsed(prefs.lastPreReminderSentAtMillis, nowMillis)
     }
 
     fun syncGentleSchedule(

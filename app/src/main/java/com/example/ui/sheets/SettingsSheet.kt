@@ -117,6 +117,7 @@ private enum class SettingsSection(val title: String) {
     PROFILE("Votre prénom ou pseudo"),
     AMBIANCE_SOUND("Ambiance & Son"),
     RELANCES("Relances & Horaires"),
+    SYSTEM("Système & Autorisations"),
     SHARE_CONTACT("Partager & Contacter"),
     UPDATE("Mises à jour")
 }
@@ -246,10 +247,7 @@ fun SettingsSheet(
                     SettingsSection.ROOT -> {
                         SettingsRootContent(
                             state = state,
-                            onNavigate = { section = it },
-                            onOpenNotificationSettings = onOpenNotificationSettings,
-                            onOpenExactAlarmSettings = onOpenExactAlarmSettings,
-                            onOpenFullScreenAlarmSettings = onOpenFullScreenAlarmSettings
+                            onNavigate = { section = it }
                         )
                     }
 
@@ -294,6 +292,15 @@ fun SettingsSheet(
                         )
                     }
 
+                    SettingsSection.SYSTEM -> {
+                        SettingsSystemContent(
+                            state = state,
+                            onOpenNotificationSettings = onOpenNotificationSettings,
+                            onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                            onOpenFullScreenAlarmSettings = onOpenFullScreenAlarmSettings
+                        )
+                    }
+
                     SettingsSection.SHARE_CONTACT -> {
                         SettingsShareAndContactContent(
                             onShareApp = onShareApp,
@@ -321,12 +328,13 @@ fun SettingsSheet(
 @Composable
 private fun SettingsRootContent(
     state: RappelUiState,
-    onNavigate: (SettingsSection) -> Unit,
-    onOpenNotificationSettings: () -> Unit,
-    onOpenExactAlarmSettings: () -> Unit,
-    onOpenFullScreenAlarmSettings: () -> Unit
+    onNavigate: (SettingsSection) -> Unit
 ) {
     val colors = rappelColors
+    val allSystemHealthy = state.hasNotificationPermission &&
+        state.canScheduleExactAlarms &&
+        state.canUseFullScreenIntent
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -334,9 +342,9 @@ private fun SettingsRootContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         val greetingSubtitle = if (state.userName.isNotBlank()) {
-            "BIENVENUE ${state.userName.trim().uppercase(Locale.FRENCH)}"
+            state.userName.trim()
         } else {
-            "Personnaliser le message d'accueil"
+            "Personnaliser l'accueil"
         }
 
         SettingsCategoryRow(
@@ -350,12 +358,7 @@ private fun SettingsRootContent(
         SettingsCategoryRow(
             icon = Icons.Outlined.Palette,
             title = "Ambiance & Son",
-            subtitle = if (!state.selectedBackground.isNew) {
-                "Nouveaux thèmes : Lagon Bleu, Soleil Urbain"
-            } else {
-                "${state.selectedBackground.label} · ${state.selectedNotificationSound.label}"
-            },
-            highlightSubtitle = !state.selectedBackground.isNew,
+            subtitle = "${state.selectedBackground.label} · ${state.selectedNotificationSound.label}",
             onClick = { onNavigate(SettingsSection.AMBIANCE_SOUND) },
             modifier = Modifier.testTag("settings_nav_appearance")
         )
@@ -364,22 +367,35 @@ private fun SettingsRootContent(
             icon = Icons.Outlined.Repeat,
             title = "Relances & Horaires",
             subtitle = if (state.gentleNotificationsEnabled) {
-                "Relances ${state.autoRelanceIntervalMinutes} min · Pré-rappels toutes les ${state.upcomingReminderIntervalMinutes} min (${state.upcomingReminderWindowHours} h avant)"
+                "Relances ${state.autoRelanceIntervalMinutes} min · Pré-rappels actifs"
             } else {
-                "${state.autoRelanceIntervalMinutes} min · Max ${state.maxRelanceCount} · ${String.format(Locale.FRENCH, "%02d:00", state.morningReminderHour)}"
+                "Relances ${state.autoRelanceIntervalMinutes} min · Matin ${String.format(Locale.FRENCH, "%02d:00", state.morningReminderHour)}"
             },
             onClick = { onNavigate(SettingsSection.RELANCES) },
             modifier = Modifier.testTag("settings_nav_relances")
+        )
+
+        SettingsCategoryRow(
+            icon = Icons.Outlined.AlarmOn,
+            title = "Système & Autorisations",
+            subtitle = if (allSystemHealthy) {
+                "Notifications, alarmes et plein écran autorisés"
+            } else {
+                "Réglage système requis pour des alertes fiables"
+            },
+            warningSubtitle = !allSystemHealthy,
+            onClick = { onNavigate(SettingsSection.SYSTEM) },
+            modifier = Modifier.testTag("settings_nav_system")
         )
 
         val availableUpdate = state.appUpdateStatus as? AppUpdateStatus.UpdateAvailable
         SettingsCategoryRow(
             icon = Icons.Outlined.SystemUpdate,
             title = "Mises à jour",
-            subtitle = if (availableUpdate != null) {
-                "Nouvelle version ${availableUpdate.latestVersionName} prête à installer"
-            } else {
-                "Rappel v${BuildConfig.VERSION_NAME} · Vérification auto active"
+            subtitle = when {
+                availableUpdate != null -> "Version ${availableUpdate.latestVersionName} disponible"
+                !state.hasConfiguredUpdateSource -> "v${BuildConfig.VERSION_NAME} · Canal en ligne non relié"
+                else -> "v${BuildConfig.VERSION_NAME} · Vérification auto"
             },
             highlightSubtitle = availableUpdate != null,
             onClick = { onNavigate(SettingsSection.UPDATE) },
@@ -394,49 +410,7 @@ private fun SettingsRootContent(
             modifier = Modifier.testTag("settings_nav_share_contact")
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "FIABILITÉ SYSTÈME",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SystemCompactPill(
-                icon = Icons.Outlined.NotificationsActive,
-                title = "Notifications",
-                statusText = if (state.hasNotificationPermission) "Autorisées" else "À activer",
-                isHealthy = state.hasNotificationPermission,
-                onClick = onOpenNotificationSettings,
-                modifier = Modifier.weight(1f)
-            )
-            SystemCompactPill(
-                icon = Icons.Outlined.AlarmOn,
-                title = "Alarmes",
-                statusText = if (state.canScheduleExactAlarms) "Exactes" else "Approximatif",
-                isHealthy = state.canScheduleExactAlarms,
-                onClick = onOpenExactAlarmSettings,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        SystemCompactPill(
-            icon = Icons.Outlined.Fullscreen,
-            title = "Plein écran sur verrouillage",
-            statusText = if (state.canUseFullScreenIntent) "Autorisé" else "À activer",
-            isHealthy = state.canUseFullScreenIntent,
-            onClick = onOpenFullScreenAlarmSettings,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_fullscreen_alarm_pill")
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Text(
             text = "BY PHOENIX · v${BuildConfig.VERSION_NAME}",
@@ -451,6 +425,59 @@ private fun SettingsRootContent(
                 .padding(vertical = 6.dp)
                 .testTag("by_phoenix_settings_footer")
         )
+    }
+}
+
+@Composable
+private fun SettingsSystemContent(
+    state: RappelUiState,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+    onOpenFullScreenAlarmSettings: () -> Unit
+) {
+    val colors = rappelColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Ces autorisations garantissent que vos rappels sonnent et s'affichent à l'heure exacte, même écran verrouillé.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary
+        )
+
+        SystemCompactPill(
+            icon = Icons.Outlined.NotificationsActive,
+            title = "Notifications",
+            statusText = if (state.hasNotificationPermission) "Autorisées" else "À activer",
+            isHealthy = state.hasNotificationPermission,
+            onClick = onOpenNotificationSettings,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        SystemCompactPill(
+            icon = Icons.Outlined.AlarmOn,
+            title = "Alarmes exactes",
+            statusText = if (state.canScheduleExactAlarms) "Exactes" else "Approximatif",
+            isHealthy = state.canScheduleExactAlarms,
+            onClick = onOpenExactAlarmSettings,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        SystemCompactPill(
+            icon = Icons.Outlined.Fullscreen,
+            title = "Plein écran sur verrouillage",
+            statusText = if (state.canUseFullScreenIntent) "Autorisé" else "À activer",
+            isHealthy = state.canUseFullScreenIntent,
+            onClick = onOpenFullScreenAlarmSettings,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_fullscreen_alarm_pill")
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -603,18 +630,11 @@ private fun SettingsAmbianceAndSoundContent(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "FOND D'ÉCRAN (${AppBackground.entries.size} VISUELS)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary
-                )
-                Text(
-                    text = "Nouveautés : Lagon Bleu et Soleil Urbain disponibles dès maintenant.",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                    color = colors.accentPrimary
-                )
-            }
+            Text(
+                text = "Arrière-plan (${AppBackground.entries.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textSecondary
+            )
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -637,8 +657,8 @@ private fun SettingsAmbianceAndSoundContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "EFFET FLOU & TRANSPARENCE",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Effet flou",
+                style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary
             )
             Row(
@@ -675,13 +695,8 @@ private fun SettingsAmbianceAndSoundContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "SONNERIE DES NOTIFICATIONS",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary
-            )
-            Text(
-                text = "Touchez un son pour l'écouter. Lors d'un rappel, il joue en boucle jusqu'à votre action.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Sonnerie · Touchez un son pour l'écouter",
+                style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary
             )
             NotificationSound.entries.forEach { sound ->
@@ -809,16 +824,20 @@ private fun SettingsUpdateContent(
         loadCachedAppBadgeBitmap(context.applicationContext)
     }
 
-    val lastCheckedLabel = remember(state.lastUpdateCheckAtMillis, state.dayStartMillis) {
-        if (state.lastUpdateCheckAtMillis > 0L) {
-            "Dernière vérification · ${
+    val lastCheckedLabel = remember(
+        state.lastUpdateCheckAtMillis,
+        state.dayStartMillis,
+        state.hasConfiguredUpdateSource
+    ) {
+        when {
+            !state.hasConfiguredUpdateSource -> "Vérification automatique en attente d'un canal relié"
+            state.lastUpdateCheckAtMillis > 0L -> "Dernière vérification · ${
                 com.example.domain.FrenchDateFormatter.formatDueSummary(
                     state.lastUpdateCheckAtMillis,
                     state.lastUpdateCheckAtMillis
                 )
             }"
-        } else {
-            "Vérification automatique toutes les 2 heures"
+            else -> "Vérification automatique toutes les 2 heures"
         }
     }
 
@@ -868,20 +887,37 @@ private fun SettingsUpdateContent(
                             color = colors.textSecondary
                         )
                     }
+                    val isUnlinked = !state.hasConfiguredUpdateSource && !isChecking && !isUpdateAvailable
                     val pillText = when {
                         isChecking -> "Recherche..."
                         isUpdateAvailable -> "Nouvelle"
+                        isUnlinked -> "Non reliée"
                         else -> "À jour"
+                    }
+                    val pillFillColor = when {
+                        isUpdateAvailable -> colors.accentPrimary
+                        isUnlinked -> colors.overdueContainer
+                        else -> colors.accentContainer
+                    }
+                    val pillBorderColor = if (isUnlinked) {
+                        colors.overdueAmber.copy(alpha = 0.45f)
+                    } else {
+                        colors.accentPrimary.copy(alpha = 0.45f)
+                    }
+                    val pillTextColor = when {
+                        isUpdateAvailable -> colors.onAccent
+                        isUnlinked -> colors.overdueAmber
+                        else -> colors.accentPrimary
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (isUpdateAvailable) colors.accentPrimary else colors.accentContainer,
-                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.45f))
+                        color = pillFillColor,
+                        border = BorderStroke(1.dp, pillBorderColor)
                     ) {
                         Text(
                             text = pillText,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isUpdateAvailable) colors.onAccent else colors.accentPrimary,
+                            color = pillTextColor,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
@@ -894,12 +930,20 @@ private fun SettingsUpdateContent(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Alertes automatiques activées",
+                        text = if (state.hasConfiguredUpdateSource) {
+                            "Alertes automatiques activées"
+                        } else {
+                            "Canal de mise à jour non relié sur cette copie"
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Dès qu'une nouvelle version est publiée, une notification avec un bouton « Mettre à jour » vous prévient automatiquement.",
+                        text = if (state.hasConfiguredUpdateSource) {
+                            "Dès qu'une nouvelle version est publiée, une notification avec un bouton « Mettre à jour » vous prévient automatiquement."
+                        } else {
+                            "Cette copie locale n'est pas encore reliée à votre espace de publication. Installez une version générée depuis GitHub (ou avec RAPPEL_UPDATE_SOURCE configuré) pour recevoir les mises à jour en un clic."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -1145,9 +1189,24 @@ private fun SettingsUpdateContent(
                 }
             }
 
+            AppUpdateStatus.SourceNotConfigured -> {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    fillColor = colors.overdueContainer,
+                    borderColor = colors.overdueAmber.copy(alpha = 0.45f),
+                    modifier = Modifier.testTag("update_source_not_configured_card")
+                ) {
+                    Text(
+                        text = "Aucun canal de mise à jour n'est encore relié à cette copie. Partagez l'APK généré via GitHub (ou avec RAPPEL_UPDATE_SOURCE configuré) pour activer les alertes automatiques.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.overdueAmber,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+
             AppUpdateStatus.Idle,
-            AppUpdateStatus.Checking,
-            AppUpdateStatus.SourceNotConfigured -> Unit
+            AppUpdateStatus.Checking -> Unit
         }
 
         if (isUpdateAvailable) {
@@ -1195,30 +1254,6 @@ private fun SettingsUpdateContent(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
-            }
-        }
-
-        FrostedGlassSurface(
-            shape = RoundedCornerShape(20.dp),
-            fillColor = colors.glassCardFill,
-            borderColor = colors.glassBorderSubtle
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "NOUVEAUTÉS DE LA VERSION ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.accentPrimary
-                )
-                Text(
-                    text = "• 2 nouveaux thèmes : Lagon Bleu et Soleil Urbain\n• Interface et transitions plus fluides\n• Mises à jour simplifiées en un geste",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
             }
         }
 
@@ -1365,8 +1400,8 @@ private fun SettingsRelancesContent(
         if (state.gentleNotificationsEnabled) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "DÉBUT DES RAPPELS PRÉVENTIFS (2 À 48 H AVANT)",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "Fenêtre des pré-rappels",
+                    style = MaterialTheme.typography.labelLarge,
                     color = colors.textSecondary
                 )
                 OutlinedTextField(
@@ -1412,8 +1447,8 @@ private fun SettingsRelancesContent(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "FRÉQUENCE AVANT L'ÉCHÉANCE (5 À 240 MIN)",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "Fréquence des pré-rappels",
+                    style = MaterialTheme.typography.labelLarge,
                     color = colors.textSecondary
                 )
                 OutlinedTextField(
@@ -1466,8 +1501,8 @@ private fun SettingsRelancesContent(
         // Intervalle personnalisé libre
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "INTERVALLE ENTRE RELANCES (EN MINUTES)",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Intervalle entre relances",
+                style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary
             )
             OutlinedTextField(
@@ -1514,8 +1549,8 @@ private fun SettingsRelancesContent(
         // Nombre maximal de relances personnalisé
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "NOMBRE MAXIMAL DE RELANCES",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Nombre maximal de relances",
+                style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary
             )
             OutlinedTextField(
@@ -1562,8 +1597,8 @@ private fun SettingsRelancesContent(
         // Heure personnalisée pour "Demain"
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "HEURE PAR DÉFAUT POUR « DEMAIN »",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Heure par défaut pour « Demain »",
+                style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary
             )
             OutlinedTextField(
@@ -1656,17 +1691,43 @@ private fun SettingsCategoryRow(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    highlightSubtitle: Boolean = false
+    highlightSubtitle: Boolean = false,
+    warningSubtitle: Boolean = false
 ) {
     val colors = rappelColors
+    val fill = when {
+        highlightSubtitle -> colors.accentContainer
+        warningSubtitle -> colors.overdueContainer
+        else -> colors.glassCardFill
+    }
+    val border = when {
+        highlightSubtitle -> colors.accentPrimary.copy(alpha = 0.55f)
+        warningSubtitle -> colors.overdueAmber.copy(alpha = 0.45f)
+        else -> colors.glassBorderSubtle
+    }
+    val iconContainer = when {
+        highlightSubtitle -> colors.accentPrimary
+        warningSubtitle -> colors.overdueAmber.copy(alpha = 0.18f)
+        else -> colors.accentContainer
+    }
+    val iconTint = when {
+        highlightSubtitle -> colors.onAccent
+        warningSubtitle -> colors.overdueAmber
+        else -> colors.accentPrimary
+    }
+    val subColor = when {
+        highlightSubtitle -> colors.accentPrimary
+        warningSubtitle -> colors.overdueAmber
+        else -> colors.textSecondary
+    }
     FrostedGlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        fillColor = if (highlightSubtitle) colors.accentContainer else colors.glassCardFill,
-        borderColor = if (highlightSubtitle) colors.accentPrimary.copy(alpha = 0.55f) else colors.glassBorderSubtle
+        fillColor = fill,
+        borderColor = border
     ) {
         Row(
             modifier = Modifier
@@ -1679,13 +1740,13 @@ private fun SettingsCategoryRow(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(if (highlightSubtitle) colors.accentPrimary else colors.accentContainer),
+                    .background(iconContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (highlightSubtitle) colors.onAccent else colors.accentPrimary,
+                    tint = iconTint,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -1699,9 +1760,9 @@ private fun SettingsCategoryRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 13.sp,
-                        fontWeight = if (highlightSubtitle) FontWeight.SemiBold else FontWeight.Normal
+                        fontWeight = if (highlightSubtitle || warningSubtitle) FontWeight.SemiBold else FontWeight.Normal
                     ),
-                    color = if (highlightSubtitle) colors.accentPrimary else colors.textSecondary,
+                    color = subColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

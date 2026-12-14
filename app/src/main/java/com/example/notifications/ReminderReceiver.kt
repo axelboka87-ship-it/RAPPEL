@@ -244,6 +244,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     body = copy.second
                 )
                 prefs.lastGentleDigestDayKey = today
+                prefs.lastDailyDigestSentAtMillis = now
                 prefs.lastGentleSentAtMillis = now
             }
         }
@@ -299,6 +300,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         slotMinute = slotMinute
                     )
                     prefs.lastPreReminderKey = preKey
+                    prefs.lastPreReminderSentAtMillis = now
                     prefs.lastGentleSentAtMillis = now
                 }
             }

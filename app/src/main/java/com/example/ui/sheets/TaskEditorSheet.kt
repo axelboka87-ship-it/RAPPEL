@@ -1,5 +1,6 @@
 package com.example.ui.sheets
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
@@ -56,6 +59,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +108,13 @@ fun TaskEditorSheet(
     }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDeadlinePicker by remember { mutableStateOf(false) }
+    val hasOptionalFields = editor.tagLabel != null || editor.deadlineAtMillis != null
+    var showOptionalFields by remember(editor.editingTaskId, editor.createdAtMillis) {
+        mutableStateOf(hasOptionalFields)
+    }
+    LaunchedEffect(hasOptionalFields) {
+        if (hasOptionalFields) showOptionalFields = true
+    }
     // null = fermé, -1 = ajout d'une nouvelle heure, >= 0 = modification du créneau à cet index
     var editingTimeIndex by remember { mutableStateOf<Int?>(null) }
 
@@ -198,57 +209,11 @@ fun TaskEditorSheet(
                     .testTag("task_title_input")
             )
 
-            // Étiquette optionnelle (ex. Personnel, Travail...)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "CATÉGORIE (OPTIONNEL)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SUGGESTED_TAGS.forEach { tag ->
-                        val selected = editor.tagLabel.equals(tag, ignoreCase = true)
-                        Surface(
-                            modifier = Modifier
-                                .height(40.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    onUpdate {
-                                        it.copy(tagLabel = if (selected) null else tag)
-                                    }
-                                }
-                                .testTag("tag_chip_${tag.lowercase()}"),
-                            shape = CircleShape,
-                            color = if (selected) colors.accentContainer else colors.glassPillFill,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) colors.accentPrimary else colors.glassBorderSubtle
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = tag,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) colors.accentPrimary else colors.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Choix du type : Ponctuelle vs Répétitive
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "TYPE DE RAPPEL",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "Type",
+                    style = MaterialTheme.typography.labelLarge,
                     color = colors.textSecondary
                 )
                 Row(
@@ -317,8 +282,13 @@ fun TaskEditorSheet(
                     QuickPresetChip(
                         label = "Dans 1 h",
                         onClick = {
-                            val target = System.currentTimeMillis() + 60 * 60_000L
-                            val cal = Calendar.getInstance().apply { timeInMillis = target }
+                            val cal = Calendar.getInstance().apply {
+                                timeInMillis = System.currentTimeMillis()
+                                add(Calendar.HOUR_OF_DAY, 1)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            val target = cal.timeInMillis
                             val presetMin = TaskAlarmSlot.fromHourMinute(
                                 cal.get(Calendar.HOUR_OF_DAY),
                                 cal.get(Calendar.MINUTE)
@@ -456,8 +426,8 @@ fun TaskEditorSheet(
                 if (editor.editingTaskId != null && !editor.isCompleted) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "REPORTER RAPIDEMENT",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Reporter",
+                            style = MaterialTheme.typography.labelLarge,
                             color = colors.textSecondary
                         )
                         Row(
@@ -698,67 +668,156 @@ fun TaskEditorSheet(
                 onAddTime = { editingTimeIndex = -1 }
             )
 
-            // Dernier jour limite pour faire la tâche (optionnel)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "DERNIER JOUR POUR FAIRE LA TÂCHE (OPTIONNEL)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary
-                )
-                FrostedGlassSurface(
+            // Options secondaires pliables : catégorie et date limite
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { showOptionalFields = !showOptionalFields }
+                    .testTag("toggle_optional_fields_button"),
+                shape = RoundedCornerShape(16.dp),
+                color = colors.glassPillFill,
+                border = BorderStroke(1.dp, colors.glassBorderSubtle)
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { showDeadlinePicker = true }
-                        .testTag("pick_deadline_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    fillColor = if (editor.deadlineAtMillis != null) colors.accentContainer else colors.glassCardFill,
-                    borderColor = if (editor.deadlineAtMillis != null) {
-                        colors.accentPrimary.copy(alpha = 0.55f)
-                    } else {
-                        colors.glassBorderSubtle
-                    }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Flag,
-                            contentDescription = null,
-                            tint = if (editor.deadlineAtMillis != null) colors.accentPrimary else colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
+                    val summaryParts = buildList {
+                        editor.tagLabel?.let { add(it) }
+                        editor.deadlineAtMillis?.let { add("Limite : ${FrenchDateFormatter.formatShortDate(it)}") }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Options (catégorie, date limite)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        if (summaryParts.isNotEmpty() && !showOptionalFields) {
                             Text(
-                                text = "Date limite",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted
-                            )
-                            Text(
-                                text = editor.deadlineAtMillis?.let {
-                                    FrenchDateFormatter.formatFullDate(it)
-                                } ?: "Aucun — toucher pour définir",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (editor.deadlineAtMillis != null) colors.accentPrimary else colors.textPrimary
+                                text = summaryParts.joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.accentPrimary
                             )
                         }
-                        if (editor.deadlineAtMillis != null) {
-                            IconButton(
-                                onClick = { onUpdate { it.copy(deadlineAtMillis = null) } },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("clear_deadline_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Retirer le dernier jour",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(18.dp)
+                    }
+                    Icon(
+                        imageVector = if (showOptionalFields) {
+                            Icons.Outlined.KeyboardArrowUp
+                        } else {
+                            Icons.Outlined.KeyboardArrowDown
+                        },
+                        contentDescription = if (showOptionalFields) "Masquer les options" else "Afficher les options",
+                        tint = colors.textSecondary
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = showOptionalFields) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Catégorie",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textSecondary
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SUGGESTED_TAGS.forEach { tag ->
+                                val selected = editor.tagLabel.equals(tag, ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            onUpdate {
+                                                it.copy(tagLabel = if (selected) null else tag)
+                                            }
+                                        }
+                                        .testTag("tag_chip_${tag.lowercase()}"),
+                                    shape = CircleShape,
+                                    color = if (selected) colors.accentContainer else colors.glassPillFill,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) colors.accentPrimary else colors.glassBorderSubtle
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) colors.accentPrimary else colors.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    FrostedGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { showDeadlinePicker = true }
+                            .testTag("pick_deadline_button"),
+                        shape = RoundedCornerShape(18.dp),
+                        fillColor = if (editor.deadlineAtMillis != null) colors.accentContainer else colors.glassCardFill,
+                        borderColor = if (editor.deadlineAtMillis != null) {
+                            colors.accentPrimary.copy(alpha = 0.55f)
+                        } else {
+                            colors.glassBorderSubtle
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Flag,
+                                contentDescription = null,
+                                tint = if (editor.deadlineAtMillis != null) colors.accentPrimary else colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Date limite",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted
                                 )
+                                Text(
+                                    text = editor.deadlineAtMillis?.let {
+                                        FrenchDateFormatter.formatFullDate(it)
+                                    } ?: "Aucune — toucher pour définir",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (editor.deadlineAtMillis != null) colors.accentPrimary else colors.textPrimary
+                                )
+                            }
+                            if (editor.deadlineAtMillis != null) {
+                                IconButton(
+                                    onClick = { onUpdate { it.copy(deadlineAtMillis = null) } },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("clear_deadline_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Retirer le dernier jour",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1034,8 +1093,8 @@ private fun MultiAlarmTimesSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "HEURES D'ALARME (${timesMinutes.size}/${TaskAlarmSlot.MAX_SLOTS_PER_TASK})",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Heures (${timesMinutes.size}/${TaskAlarmSlot.MAX_SLOTS_PER_TASK})",
+                style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary
             )
             if (timesMinutes.size > 1) {

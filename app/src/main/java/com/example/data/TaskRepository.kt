@@ -101,7 +101,7 @@ class TaskRepository(
                 it.copy(isDoneForCycle = false, snoozedUntilMillis = null, nagCount = 0)
             }
             val restoredDue = if (task.effectiveDueAtMillis <= nowMillis) {
-                nowMillis + 60 * 60_000L
+                ((nowMillis + 60 * 60_000L) / 60_000L) * 60_000L
             } else {
                 task.dueAtMillis
             }

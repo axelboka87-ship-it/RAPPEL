@@ -191,6 +191,25 @@ class RecurrenceEngineTest {
     }
 
     @Test
+    fun snoozeSlot_onCompletedTask_clearsIsCompletedAndCompletedAtMillis() {
+        val completedAt = millis(2026, Calendar.DECEMBER, 10, 9, 5)
+        val task = TaskEntity(
+            id = 13L,
+            title = "Appeler le médecin",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = millis(2026, Calendar.DECEMBER, 10, 9, 0),
+            isCompleted = true,
+            completedAtMillis = completedAt
+        )
+        val snoozeTarget = millis(2026, Calendar.DECEMBER, 10, 10, 0)
+        val snoozed = RecurrenceEngine.snoozeSlot(task, 9 * 60, snoozeTarget, utc)
+
+        assertFalse(snoozed.isCompleted)
+        assertNull(snoozed.completedAtMillis)
+        assertEquals(snoozeTarget, snoozed.effectiveDueAtMillis)
+    }
+
+    @Test
     fun initialRecurringSchedule_midDayMarksPastSlotDoneAndKeepsFutureSlot() {
         val now = millis(2026, Calendar.DECEMBER, 10, 12, 0)
         val (firstDue, slots) = RecurrenceEngine.computeInitialRecurringSchedule(

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,7 +48,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.TaskEntity
 import com.example.ui.RappelUiState
@@ -107,18 +105,6 @@ fun TodayScreen(
             "BIENVENUE ${cleanName.uppercase(Locale.FRENCH)}"
         } else {
             "BIENVENUE À VOUS"
-        }
-    }
-
-    val hourBucket = state.nowMillis / 3_600_000L
-    val dayMoodSubtitle = remember(hourBucket) {
-        val hour = java.util.Calendar.getInstance().apply {
-            timeInMillis = state.nowMillis
-        }.get(java.util.Calendar.HOUR_OF_DAY)
-        when {
-            hour < 12 -> "Prêt pour une journée fluide et sereine ?"
-            hour < 18 -> "On garde le cap en douceur."
-            else -> "On fait le point avant de souffler."
         }
     }
 
@@ -231,7 +217,7 @@ fun TodayScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
                         text = welcomeBannerText,
@@ -247,42 +233,25 @@ fun TodayScreen(
 
                     Spacer(modifier = Modifier.height(2.dp))
 
-                    Text(
-                        text = "Aujourd'hui",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = colors.textPrimary
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = dayMoodSubtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            thickness = 1.dp,
-                            color = colors.glassBorderSubtle
+                        Text(
+                            text = "Aujourd'hui",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = colors.textPrimary
                         )
                         Text(
                             text = statusSummary,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (state.overdueTasks.isNotEmpty()) colors.overdueAmber else colors.textSecondary
+                            color = if (state.overdueTasks.isNotEmpty()) colors.overdueAmber else colors.textSecondary,
+                            modifier = Modifier.padding(bottom = 5.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
@@ -355,54 +324,52 @@ fun TodayScreen(
                 }
             }
 
-            if (state.showWhatsNewThemesBanner) {
+            if (state.showWhatsNewThemesBanner &&
+                state.hasNotificationPermission &&
+                state.bannerUpdateAvailable == null
+            ) {
                 item(key = "whats_new_themes_banner") {
                     FrostedGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         fillColor = colors.accentContainer,
-                        borderColor = colors.accentPrimary.copy(alpha = 0.55f),
+                        borderColor = colors.accentPrimary.copy(alpha = 0.45f),
                         modifier = Modifier.testTag("whats_new_themes_banner")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.Top,
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(colors.accentPrimary.copy(alpha = 0.18f)),
+                                    .background(colors.accentPrimary.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Palette,
                                     contentDescription = null,
                                     tint = colors.accentPrimary,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "NOUVEAUTÉS · VERSION ${BuildConfig.VERSION_NAME}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.accentPrimary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "2 nouveaux thèmes disponibles",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = colors.textPrimary
                                 )
-                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "Essayez Lagon Bleu et Soleil Urbain, avec une interface encore plus fluide.",
+                                    text = "Lagon Bleu et Soleil Urbain vous attendent.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -414,11 +381,11 @@ fun TodayScreen(
                                             containerColor = colors.accentPrimary,
                                             contentColor = colors.onAccent
                                         ),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                         modifier = Modifier.testTag("whats_new_open_themes_button")
                                     ) {
                                         Text(
-                                            text = "Découvrir les thèmes",
+                                            text = "Découvrir",
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                     }

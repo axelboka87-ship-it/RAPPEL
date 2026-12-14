@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -81,16 +83,18 @@ object AppUpdateScheduler {
     const val UPDATE_CHECK_INTERVAL_HOURS = 2L
     const val UPDATE_CHECK_INTERVAL_MILLIS = UPDATE_CHECK_INTERVAL_HOURS * 60 * 60_000L
     private const val UNIQUE_WORK_NAME = "rappel_periodic_update_check_2h"
+    private const val UNIQUE_IMMEDIATE_WORK_NAME = "rappel_initial_update_check"
 
     fun ensureScheduled(context: Context, forceUpdate: Boolean = false) {
         val appContext = context.applicationContext
-        val effectiveSource = RappelPreferences(appContext)
-            .effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
+        val prefs = RappelPreferences(appContext)
+        val effectiveSource = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE)
 
         runCatching {
             val workManager = WorkManager.getInstance(appContext)
             if (effectiveSource.isBlank()) {
                 workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
+                workManager.cancelUniqueWork(UNIQUE_IMMEDIATE_WORK_NAME)
                 return
             }
 
@@ -111,6 +115,17 @@ object AppUpdateScheduler {
                 if (forceUpdate) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
                 request
             )
+
+            if (prefs.lastUpdateCheckAtMillis == 0L) {
+                val immediateRequest = OneTimeWorkRequestBuilder<AppUpdateWorker>()
+                    .setConstraints(constraints)
+                    .build()
+                workManager.enqueueUniqueWork(
+                    UNIQUE_IMMEDIATE_WORK_NAME,
+                    ExistingWorkPolicy.KEEP,
+                    immediateRequest
+                )
+            }
         }
     }
 }

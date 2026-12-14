@@ -7,6 +7,7 @@ import com.example.notifications.GentleNotificationPlanner
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateInstaller
 import com.example.update.AppUpdateStatus
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -312,5 +313,48 @@ class RappelLogicTest {
             currentVersionName = "1.3"
         )
         assertTrue(upToDate is AppUpdateStatus.UpToDate)
+    }
+
+    @Test
+    fun checkForUpdate_returnsSourceNotConfiguredWhenBlank() = runBlocking {
+        val blankStatus = AppUpdateChecker.checkForUpdate(
+            rawSource = "",
+            currentVersionCode = 2,
+            currentVersionName = "1.1.0"
+        )
+        assertEquals(AppUpdateStatus.SourceNotConfigured, blankStatus)
+
+        val whitespaceStatus = AppUpdateChecker.checkForUpdate(
+            rawSource = "   ",
+            currentVersionCode = 2,
+            currentVersionName = "1.1.0"
+        )
+        assertEquals(AppUpdateStatus.SourceNotConfigured, whitespaceStatus)
+
+        assertTrue(
+            AppUpdateChecker.isRemoteNewer(
+                remoteVersionCode = 3,
+                remoteVersionName = "1.1.1",
+                currentVersionCode = 2,
+                currentVersionName = "1.1.0"
+            )
+        )
+    }
+
+    @Test
+    fun gentleNotificationCooldowns_respectIndependentDigestAndPreReminderWindows() {
+        val now = millis(2026, Calendar.DECEMBER, 10, 10, 0)
+
+        // Aucun envoi précédent -> autorisé
+        assertTrue(GentleNotificationPlanner.isDailyDigestCooldownElapsed(0L, now))
+        assertTrue(GentleNotificationPlanner.isPreReminderCooldownElapsed(0L, now))
+
+        // Digest : cooldown de 90 min
+        assertFalse(GentleNotificationPlanner.isDailyDigestCooldownElapsed(now - 89 * 60_000L, now))
+        assertTrue(GentleNotificationPlanner.isDailyDigestCooldownElapsed(now - 90 * 60_000L, now))
+
+        // Pré-rappel : anti-rafale de 45 s (indépendant du cooldown digest de 90 min)
+        assertFalse(GentleNotificationPlanner.isPreReminderCooldownElapsed(now - 30_000L, now))
+        assertTrue(GentleNotificationPlanner.isPreReminderCooldownElapsed(now - 45_000L, now))
     }
 }
