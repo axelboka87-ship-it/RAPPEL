@@ -375,6 +375,8 @@ fun RappelApp(
                                         }
                                     },
                                     onDismissUpdate = viewModel::dismissUpdateBanner,
+                                    onOpenNewThemes = viewModel::openSettingsAtAppearance,
+                                    onDismissWhatsNew = viewModel::dismissWhatsNewBanner,
                                     headerSpotlightModifier = if (isTutorialActive) {
                                         Modifier.onGloballyPositioned { coords ->
                                             tutorialTargets[TutorialTargetKey.HEADER_CLOCK] = coords.boundsInRoot()
@@ -539,7 +541,7 @@ fun RappelApp(
         if (state.isSettingsOpen) {
             SettingsSheet(
                 state = state,
-                initialOpenUpdate = state.openSettingsAtUpdate,
+                initialTarget = state.settingsTarget,
                 onDismiss = viewModel::closeSettings,
                 onSelectBackground = viewModel::setBackground,
                 onSelectBlurIntensity = viewModel::setBlurIntensity,

@@ -299,7 +299,61 @@ private val FreshGreenRappelColors = RappelColors(
     dangerContainer = SharedDangerContainer
 )
 
+private val TurquoiseLagoonRappelColors = RappelColors(
+    bgDeep = Color(0xFF04141A),
+    bgBase = Color(0xFF081F28),
+    bgElevated = Color(0xFF0F2D3A),
+    glassCardFill = Color(0xBA09222B),
+    glassCardHighlight = SharedHighlight,
+    glassNavFill = Color(0xDF071C24),
+    glassSheetFill = Color(0xF3061A21),
+    glassPillFill = Color(0x1CD4FAFF),
+    glassBorder = Color(0x36D4FAFF),
+    glassBorderSubtle = Color(0x1FD4FAFF),
+    accentPrimary = Color(0xFF7BE8F7),
+    accentPressed = Color(0xFF5AD2E4),
+    accentMuted = Color(0xFF439EAE),
+    accentContainer = Color(0x307BE8F7),
+    onAccent = Color(0xFF03191F),
+    alarmGlow = Color(0xFF145C6B),
+    textPrimary = Color(0xFFF3FCFE),
+    textSecondary = Color(0xFFA6C9D1),
+    textMuted = Color(0xFF6F939C),
+    overdueAmber = SharedOverdueAmber,
+    overdueContainer = SharedOverdueContainer,
+    dangerCoral = SharedDangerCoral,
+    dangerContainer = SharedDangerContainer
+)
+
+private val GoldenCrosswalkRappelColors = RappelColors(
+    bgDeep = Color(0xFF14110E),
+    bgBase = Color(0xFF1E1914),
+    bgElevated = Color(0xFF2B241D),
+    glassCardFill = Color(0xB81E1914),
+    glassCardHighlight = SharedHighlight,
+    glassNavFill = Color(0xDF1B1612),
+    glassSheetFill = Color(0xF31A1511),
+    glassPillFill = Color(0x1CFFEAD6),
+    glassBorder = Color(0x33FFEAD6),
+    glassBorderSubtle = Color(0x1FFFEAD6),
+    accentPrimary = Color(0xFFFFB26B),
+    accentPressed = Color(0xFFE8984E),
+    accentMuted = Color(0xFFB87940),
+    accentContainer = Color(0x30FFB26B),
+    onAccent = Color(0xFF231304),
+    alarmGlow = Color(0xFF693E19),
+    textPrimary = Color(0xFFFCF8F3),
+    textSecondary = Color(0xFFCBBBA9),
+    textMuted = Color(0xFF948372),
+    overdueAmber = Color(0xFFFFC178),
+    overdueContainer = SharedOverdueContainer,
+    dangerCoral = SharedDangerCoral,
+    dangerContainer = SharedDangerContainer
+)
+
 fun paletteForBackgroundId(backgroundId: String): RappelColors = when (backgroundId) {
+    "TURQUOISE_LAGOON" -> TurquoiseLagoonRappelColors
+    "GOLDEN_CROSSWALK" -> GoldenCrosswalkRappelColors
     "DESK_PLANNER" -> DeskPlannerRappelColors
     "SKETCHBOOK" -> SketchbookRappelColors
     "SLATE_LATTE" -> SlateLatteRappelColors

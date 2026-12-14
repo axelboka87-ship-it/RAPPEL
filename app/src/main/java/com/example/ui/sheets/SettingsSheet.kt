@@ -104,6 +104,7 @@ import com.example.data.local.RappelPreferences
 import com.example.notifications.NotificationSound
 import com.example.notifications.SoundPreviewPlayer
 import com.example.ui.RappelUiState
+import com.example.ui.SettingsTarget
 import com.example.ui.components.AppBackground
 import com.example.ui.components.BlurIntensity
 import com.example.ui.components.FrostedGlassSurface
@@ -124,7 +125,7 @@ private enum class SettingsSection(val title: String) {
 @Composable
 fun SettingsSheet(
     state: RappelUiState,
-    initialOpenUpdate: Boolean = false,
+    initialTarget: SettingsTarget = SettingsTarget.ROOT,
     onDismiss: () -> Unit,
     onSelectBackground: (AppBackground) -> Unit,
     onSelectBlurIntensity: (BlurIntensity) -> Unit,
@@ -154,8 +155,14 @@ fun SettingsSheet(
     val colors = rappelColors
     val previewPlayer = remember { SoundPreviewPlayer() }
     var playingSoundId by remember { mutableStateOf<String?>(null) }
-    var section by remember(initialOpenUpdate) {
-        mutableStateOf(if (initialOpenUpdate) SettingsSection.UPDATE else SettingsSection.ROOT)
+    var section by remember(initialTarget) {
+        mutableStateOf(
+            when (initialTarget) {
+                SettingsTarget.APPEARANCE -> SettingsSection.AMBIANCE_SOUND
+                SettingsTarget.UPDATE -> SettingsSection.UPDATE
+                SettingsTarget.ROOT -> SettingsSection.ROOT
+            }
+        )
     }
 
     DisposableEffect(Unit) {
@@ -343,7 +350,12 @@ private fun SettingsRootContent(
         SettingsCategoryRow(
             icon = Icons.Outlined.Palette,
             title = "Ambiance & Son",
-            subtitle = "${state.selectedBackground.label} · ${state.selectedNotificationSound.label}",
+            subtitle = if (!state.selectedBackground.isNew) {
+                "Nouveaux thèmes : Lagon Bleu, Soleil Urbain"
+            } else {
+                "${state.selectedBackground.label} · ${state.selectedNotificationSound.label}"
+            },
+            highlightSubtitle = !state.selectedBackground.isNew,
             onClick = { onNavigate(SettingsSection.AMBIANCE_SOUND) },
             modifier = Modifier.testTag("settings_nav_appearance")
         )
@@ -591,11 +603,18 @@ private fun SettingsAmbianceAndSoundContent(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "FOND D'ÉCRAN (10 VISUELS)",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "FOND D'ÉCRAN (${AppBackground.entries.size} VISUELS)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = "Nouveautés : Lagon Bleu et Soleil Urbain disponibles dès maintenant.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                    color = colors.accentPrimary
+                )
+            }
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1179,6 +1198,30 @@ private fun SettingsUpdateContent(
             }
         }
 
+        FrostedGlassSurface(
+            shape = RoundedCornerShape(20.dp),
+            fillColor = colors.glassCardFill,
+            borderColor = colors.glassBorderSubtle
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "NOUVEAUTÉS DE LA VERSION ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.accentPrimary
+                )
+                Text(
+                    text = "• 2 nouveaux thèmes : Lagon Bleu et Soleil Urbain\n• Interface et transitions plus fluides\n• Mises à jour simplifiées en un geste",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
     }
 }
@@ -1751,7 +1794,7 @@ private fun QuickValueChip(
     }
 }
 
-private val backgroundThumbnailCache = LruCache<Int, ImageBitmap>(12)
+private val backgroundThumbnailCache = LruCache<Int, ImageBitmap>(14)
 
 @Volatile
 private var cachedAppBadgeBitmap: ImageBitmap? = null
@@ -1840,6 +1883,26 @@ private fun BackgroundPreviewCard(
                     .fillMaxSize()
                     .background(bottomScrim)
             )
+            if (background.isNew) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.accentPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "NOUVEAU",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp
+                        ),
+                        color = colors.onAccent,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
             if (selected) {
                 Box(
                     modifier = Modifier

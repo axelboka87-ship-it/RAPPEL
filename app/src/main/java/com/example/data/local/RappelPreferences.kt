@@ -102,6 +102,12 @@ class RappelPreferences(context: Context) {
             prefs.edit().putString(KEY_LAST_NOTIFIED_UPDATE_VERSION, value.trim().take(64)).apply()
         }
 
+    var lastSeenAppVersionCode: Int
+        get() = prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, 0)
+        set(value) {
+            prefs.edit().putInt(KEY_LAST_SEEN_VERSION_CODE, value.coerceAtLeast(0)).apply()
+        }
+
     fun savePendingUpdate(update: AppUpdateStatus.UpdateAvailable) {
         prefs.edit()
             .putString(KEY_CACHED_UPDATE_VERSION_NAME, update.latestVersionName.trim().take(64))
@@ -209,6 +215,7 @@ class RappelPreferences(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
         private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
         private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "last_notified_update_version"
+        private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_app_version_code"
         private const val KEY_CACHED_UPDATE_VERSION_NAME = "cached_update_version_name"
         private const val KEY_CACHED_UPDATE_VERSION_CODE = "cached_update_version_code"
         private const val KEY_CACHED_UPDATE_DOWNLOAD_URL = "cached_update_download_url"

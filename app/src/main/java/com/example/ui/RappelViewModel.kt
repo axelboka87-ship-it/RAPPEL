@@ -52,6 +52,12 @@ enum class AllTasksFilter {
     COMPLETED
 }
 
+enum class SettingsTarget {
+    ROOT,
+    APPEARANCE,
+    UPDATE
+}
+
 @Immutable
 data class TaskEditorState(
     val editingTaskId: Long? = null,
@@ -96,7 +102,8 @@ data class RappelUiState(
     val snoozeTargetTask: TaskEntity? = null,
     val rescheduleTargetTask: TaskEntity? = null,
     val isSettingsOpen: Boolean = false,
-    val openSettingsAtUpdate: Boolean = false,
+    val settingsTarget: SettingsTarget = SettingsTarget.ROOT,
+    val showWhatsNewThemesBanner: Boolean = false,
     val isShareSheetOpen: Boolean = false,
     val tutorialStep: Int? = null,
     val selectedBackground: AppBackground = AppBackground.FOREST,
@@ -136,7 +143,8 @@ private data class SystemSnapshot(
     val hasNotificationPermission: Boolean = true,
     val canUseFullScreenIntent: Boolean = true,
     val dismissedUpdateVersion: String = "",
-    val lastUpdateCheckAtMillis: Long = 0L
+    val lastUpdateCheckAtMillis: Long = 0L,
+    val lastSeenAppVersionCode: Int = 0
 )
 
 class RappelViewModel(application: Application) : AndroidViewModel(application) {
@@ -152,7 +160,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
     private val snoozeTargetFlow = MutableStateFlow<TaskEntity?>(null)
     private val rescheduleTargetFlow = MutableStateFlow<TaskEntity?>(null)
     private val settingsOpenFlow = MutableStateFlow(false)
-    private val settingsOpenAtUpdateFlow = MutableStateFlow(false)
+    private val settingsTargetFlow = MutableStateFlow(SettingsTarget.ROOT)
     private val shareSheetOpenFlow = MutableStateFlow(false)
     private val tutorialStepFlow = MutableStateFlow(
         if (!prefs.hasCompletedTutorial) 1 else null
@@ -171,7 +179,8 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             upcomingReminderWindowHours = prefs.upcomingReminderWindowHours,
             upcomingReminderIntervalMinutes = prefs.upcomingReminderIntervalMinutes,
             dismissedUpdateVersion = prefs.dismissedUpdateVersion,
-            lastUpdateCheckAtMillis = prefs.lastUpdateCheckAtMillis
+            lastUpdateCheckAtMillis = prefs.lastUpdateCheckAtMillis,
+            lastSeenAppVersionCode = prefs.lastSeenAppVersionCode
         )
     )
     private val snackbarFlow = MutableStateFlow<String?>(null)
@@ -231,7 +240,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val snoozeTarget: TaskEntity?,
         val rescheduleTarget: TaskEntity?,
         val settingsOpen: Boolean,
-        val settingsAtUpdate: Boolean,
+        val settingsTarget: SettingsTarget,
         val shareOpen: Boolean,
         val tutorialStep: Int?,
         val snackbar: String?,
@@ -248,16 +257,16 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     private val overlayFlow = combine(
         combine(editorFlow, snoozeTargetFlow, rescheduleTargetFlow, ::Triple),
-        combine(settingsOpenFlow, settingsOpenAtUpdateFlow, shareSheetOpenFlow, ::Triple),
+        combine(settingsOpenFlow, settingsTargetFlow, shareSheetOpenFlow, ::Triple),
         combine(tutorialStepFlow, snackbarFlow, appUpdateStatusFlow, ::Triple),
         InAppAlarmPopupBus.activePopup
-    ) { (editor, snooze, reschedule), (settingsOpen, settingsAtUpdate, shareOpen), (tutorialStep, snackbar, updateStatus), activePopup ->
+    ) { (editor, snooze, reschedule), (settingsOpen, settingsTarget, shareOpen), (tutorialStep, snackbar, updateStatus), activePopup ->
         OverlayState(
             editor = editor,
             snoozeTarget = snooze,
             rescheduleTarget = reschedule,
             settingsOpen = settingsOpen,
-            settingsAtUpdate = settingsAtUpdate,
+            settingsTarget = settingsTarget,
             shareOpen = shareOpen,
             tutorialStep = tutorialStep,
             snackbar = snackbar,
@@ -323,7 +332,9 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             snoozeTargetTask = overlay.snoozeTarget,
             rescheduleTargetTask = overlay.rescheduleTarget,
             isSettingsOpen = overlay.settingsOpen,
-            openSettingsAtUpdate = overlay.settingsAtUpdate,
+            settingsTarget = overlay.settingsTarget,
+            showWhatsNewThemesBanner = overlay.tutorialStep == null &&
+                sys.lastSeenAppVersionCode < BuildConfig.VERSION_CODE,
             isShareSheetOpen = overlay.shareOpen,
             tutorialStep = overlay.tutorialStep,
             selectedBackground = sys.selectedBackground,
@@ -691,24 +702,44 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openSettings() {
         refreshSystemStatus()
-        settingsOpenAtUpdateFlow.value = false
+        settingsTargetFlow.value = SettingsTarget.ROOT
         settingsOpenFlow.value = true
     }
 
     fun openSettingsAtUpdate() {
         refreshSystemStatus()
-        settingsOpenAtUpdateFlow.value = true
+        settingsTargetFlow.value = SettingsTarget.UPDATE
         settingsOpenFlow.value = true
+    }
+
+    fun openSettingsAtAppearance() {
+        refreshSystemStatus()
+        markWhatsNewVersionSeen()
+        settingsTargetFlow.value = SettingsTarget.APPEARANCE
+        settingsOpenFlow.value = true
+    }
+
+    fun dismissWhatsNewBanner() {
+        markWhatsNewVersionSeen()
+    }
+
+    private fun markWhatsNewVersionSeen() {
+        if (prefs.lastSeenAppVersionCode < BuildConfig.VERSION_CODE) {
+            prefs.lastSeenAppVersionCode = BuildConfig.VERSION_CODE
+            systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+                lastSeenAppVersionCode = BuildConfig.VERSION_CODE
+            )
+        }
     }
 
     fun closeSettings() {
         settingsOpenFlow.value = false
-        settingsOpenAtUpdateFlow.value = false
+        settingsTargetFlow.value = SettingsTarget.ROOT
     }
 
     fun openShareSheet() {
         settingsOpenFlow.value = false
-        settingsOpenAtUpdateFlow.value = false
+        settingsTargetFlow.value = SettingsTarget.ROOT
         shareSheetOpenFlow.value = true
     }
 
@@ -844,6 +875,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val current = tutorialStepFlow.value ?: return
         if (current >= TUTORIAL_TOTAL_STEPS) {
             prefs.hasCompletedTutorial = true
+            markWhatsNewVersionSeen()
             tutorialStepFlow.value = null
         } else {
             tutorialStepFlow.value = current + 1
@@ -859,6 +891,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun skipTutorial() {
         prefs.hasCompletedTutorial = true
+        markWhatsNewVersionSeen()
         tutorialStepFlow.value = null
     }
 

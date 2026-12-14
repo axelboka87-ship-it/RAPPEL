@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Spa
@@ -34,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.TaskEntity
 import com.example.ui.RappelUiState
@@ -71,6 +74,8 @@ fun TodayScreen(
     onInstallReadyApk: (String, String) -> Unit = { _, _ -> },
     onOpenBrowserFallback: (String) -> Unit = {},
     onDismissUpdate: (String) -> Unit = {},
+    onOpenNewThemes: () -> Unit = {},
+    onDismissWhatsNew: () -> Unit = {},
     headerSpotlightModifier: Modifier = Modifier,
     settingsButtonModifier: Modifier = Modifier,
     firstCheckSpotlightModifier: Modifier = Modifier,
@@ -347,6 +352,90 @@ fun TodayScreen(
                         onDismiss = { onDismissUpdate(updateInfo.latestVersionName) },
                         bannerTestTag = "home_update_banner"
                     )
+                }
+            }
+
+            if (state.showWhatsNewThemesBanner) {
+                item(key = "whats_new_themes_banner") {
+                    FrostedGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        fillColor = colors.accentContainer,
+                        borderColor = colors.accentPrimary.copy(alpha = 0.55f),
+                        modifier = Modifier.testTag("whats_new_themes_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentPrimary.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Palette,
+                                    contentDescription = null,
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "NOUVEAUTÉS · VERSION ${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accentPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "2 nouveaux thèmes disponibles",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Essayez Lagon Bleu et Soleil Urbain, avec une interface encore plus fluide.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = onOpenNewThemes,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.accentPrimary,
+                                            contentColor = colors.onAccent
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                        modifier = Modifier.testTag("whats_new_open_themes_button")
+                                    ) {
+                                        Text(
+                                            text = "Découvrir les thèmes",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = onDismissWhatsNew,
+                                        modifier = Modifier.testTag("whats_new_dismiss_button")
+                                    ) {
+                                        Text(
+                                            text = "Plus tard",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

@@ -16,11 +16,11 @@ android {
     applicationId = "com.aistudio.rappel.vkmqrx"
     minSdk = 24
     targetSdk = 36
-    val ciVersionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+    val ciVersionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull() ?: 2
     val ciVersionName = (project.findProperty("APP_VERSION_NAME") as? String)
       ?.trim()
       ?.takeIf { it.isNotEmpty() }
-      ?: "1.0"
+      ?: "1.1.0"
     val defaultUpdateSource = ((project.findProperty("RAPPEL_UPDATE_SOURCE") as? String)
       ?: System.getenv("RAPPEL_UPDATE_SOURCE")
       ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")

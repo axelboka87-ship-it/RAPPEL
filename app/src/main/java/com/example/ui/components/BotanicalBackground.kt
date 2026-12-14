@@ -45,7 +45,8 @@ enum class AppBackground(
     @DrawableRes val blurredResId: Int,
     val scrimTopAlpha: Float,
     val scrimMidAlpha: Float,
-    val scrimBottomAlpha: Float
+    val scrimBottomAlpha: Float,
+    val isNew: Boolean = false
 ) {
     FOREST(
         id = "FOREST",
@@ -55,6 +56,26 @@ enum class AppBackground(
         scrimTopAlpha = 0.54f,
         scrimMidAlpha = 0.24f,
         scrimBottomAlpha = 0.42f
+    ),
+    TURQUOISE_LAGOON(
+        id = "TURQUOISE_LAGOON",
+        label = "Lagon Bleu",
+        crispResId = R.drawable.img_bg_turquoise_lagoon,
+        blurredResId = R.drawable.img_bg_turquoise_lagoon_blur,
+        scrimTopAlpha = 0.62f,
+        scrimMidAlpha = 0.48f,
+        scrimBottomAlpha = 0.64f,
+        isNew = true
+    ),
+    GOLDEN_CROSSWALK(
+        id = "GOLDEN_CROSSWALK",
+        label = "Soleil Urbain",
+        crispResId = R.drawable.img_bg_golden_crosswalk,
+        blurredResId = R.drawable.img_bg_golden_crosswalk_blur,
+        scrimTopAlpha = 0.56f,
+        scrimMidAlpha = 0.40f,
+        scrimBottomAlpha = 0.54f,
+        isNew = true
     ),
     DESK_PLANNER(
         id = "DESK_PLANNER",
