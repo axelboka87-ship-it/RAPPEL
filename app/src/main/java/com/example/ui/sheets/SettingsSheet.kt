@@ -1309,7 +1309,7 @@ private fun SettingsUpdateContent(
                         )
                         Text(
                             text = when {
-                                state.hasBuiltInUpdateSource -> "Dépôt GitHub relié automatiquement"
+                                state.hasBuiltInUpdateSource -> "Relié à ${BuildConfig.DEFAULT_UPDATE_SOURCE}"
                                 state.customUpdateSource.isNotBlank() -> "Relié à ${state.customUpdateSource}"
                                 else -> "Publier « Rappel » en Public pour vos amis"
                             },
@@ -1375,7 +1375,7 @@ private fun SettingsUpdateContent(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Cette copie est déjà reliée automatiquement à votre dépôt GitHub.",
+                                    text = "Cette copie est déjà reliée automatiquement à ${BuildConfig.DEFAULT_UPDATE_SOURCE}.",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                                     color = colors.accentPrimary
                                 )
@@ -1394,8 +1394,8 @@ private fun SettingsUpdateContent(
                                             draftSource = raw
                                         }
                                     },
-                                    label = { Text("Dépôt GitHub (ex. pseudo/Rappel)") },
-                                    placeholder = { Text("votre-pseudo/Rappel") },
+                                    label = { Text("Dépôt GitHub (ex. axelboka87-ship-it/Rappel)") },
+                                    placeholder = { Text("axelboka87-ship-it/Rappel") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(

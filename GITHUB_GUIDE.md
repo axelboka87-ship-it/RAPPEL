@@ -22,7 +22,7 @@ Ce guide explique pas à pas comment créer votre dépôt public **`Rappel`** de
 
 Dès que votre code est poussé sur `main` :
 
-1. Ouvrez votre dépôt sur `github.com/VOTRE-PSEUDO/Rappel`.
+1. Ouvrez votre dépôt sur `github.com/axelboka87-ship-it/Rappel`.
 2. Cliquez sur l'onglet **Actions** en haut.
 3. Patientez 2 à 4 minutes que le workflow **Build & Publish Rappel APK Release** affiche une coche verte ✅.
 4. Cliquez ensuite sur **Releases** (colonne de droite sur la page principale du dépôt) : vous verrez votre première version (`Rappel v1.1.1`) avec le fichier `Rappel-v1.1.1.apk`.
@@ -31,9 +31,9 @@ Dès que votre code est poussé sur `main` :
 
 ## Étape 3 — Partager l'APK officiel à vos amis
 
-- **Pour les nouveaux téléphones (recommandé)** : téléchargez `Rappel-vX.Y.Z.apk` depuis **Releases** et envoyez-le à vos amis (WhatsApp, Xender, lien direct de la Release…).  
-  Cet APK contient déjà automatiquement l'adresse `VOTRE-PSEUDO/Rappel` et est signé avec la clé du projet : vos amis n'ont **rien à régler**.
-- **Pour les amis qui ont déjà installé une copie locale** : dans l'application, ils peuvent ouvrir **Paramètres → Mises à jour → Guide GitHub & liaison du dépôt**, saisir `VOTRE-PSEUDO/Rappel` et toucher **Relier et vérifier**.
+- **Pour les nouveaux téléphones (recommandé)** : téléchargez `Rappel-vX.Y.Z.apk` depuis **Releases** (`https://github.com/axelboka87-ship-it/Rappel/releases/latest`) et envoyez-le à vos amis (WhatsApp, Xender, lien direct de la Release…).  
+  Cet APK contient déjà automatiquement l'adresse `axelboka87-ship-it/Rappel` et est signé avec la clé du projet : vos amis n'ont **rien à régler**.
+- **Pour les amis qui ont déjà installé une copie locale** : dans l'application, ils peuvent ouvrir **Paramètres → Mises à jour → Guide GitHub & liaison du dépôt**, saisir `axelboka87-ship-it/Rappel` et toucher **Relier et vérifier**.
 
 ---
 

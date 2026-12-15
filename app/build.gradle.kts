@@ -37,7 +37,7 @@ android {
     val defaultUpdateSource = ((project.findProperty("RAPPEL_UPDATE_SOURCE") as? String)
       ?: System.getenv("RAPPEL_UPDATE_SOURCE")
       ?: envFileUpdateSource
-      ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+      ?: "axelboka87-ship-it/Rappel").trim().replace("\\", "\\\\").replace("\"", "\\\"")
 
     versionCode = ciVersionCode
     versionName = ciVersionName
