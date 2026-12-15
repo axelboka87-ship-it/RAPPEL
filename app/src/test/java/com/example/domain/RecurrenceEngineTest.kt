@@ -391,4 +391,65 @@ class RecurrenceEngineTest {
         assertFalse(AppUpdateChecker.isRemoteNewer(remoteVersionCode = 1, remoteVersionName = "1.0", currentVersionCode = 1, currentVersionName = "1.0"))
         assertFalse(AppUpdateChecker.isRemoteNewer(remoteVersionCode = 1, remoteVersionName = "0.9.5", currentVersionCode = 2, currentVersionName = "1.0"))
     }
+
+    @Test
+    fun rescheduleTaskToDue_adoptsNewChosenHourInsteadOfOldExpiredSlot() {
+        val oldDue = millis(2026, Calendar.DECEMBER, 10, 9, 0)
+        val completedTask = TaskEntity(
+            id = 20L,
+            title = "Appeler la banque",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = oldDue,
+            isCompleted = true,
+            completedAtMillis = millis(2026, Calendar.DECEMBER, 10, 9, 5),
+            alarmSlotsData = TaskAlarmSlot.encode(
+                listOf(TaskAlarmSlot(minuteOfDay = 9 * 60, isDoneForCycle = true))
+            )
+        )
+        val newTarget = millis(2026, Calendar.DECEMBER, 10, 16, 30)
+        val rescheduled = RecurrenceEngine.rescheduleTaskToDue(completedTask, newTarget, utc)
+
+        assertFalse(rescheduled.isCompleted)
+        assertNull(rescheduled.completedAtMillis)
+        assertEquals(newTarget, rescheduled.effectiveDueAtMillis)
+        val slots = rescheduled.resolvedSlots(utc)
+        assertEquals(1, slots.size)
+        assertEquals(16 * 60 + 30, slots[0].normalizedMinute)
+        assertFalse(slots[0].isDoneForCycle)
+    }
+
+    @Test
+    fun reactivateCompletedTask_updatesPastOneTimeTaskToNextHourAndAdvancesPastMultiSlotToTomorrow() {
+        val now = millis(2026, Calendar.DECEMBER, 10, 15, 20)
+        val pastSingle = TaskEntity(
+            id = 21L,
+            title = "Poster le courrier",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = millis(2026, Calendar.DECEMBER, 10, 9, 0),
+            isCompleted = true,
+            completedAtMillis = millis(2026, Calendar.DECEMBER, 10, 9, 10)
+        )
+        val reactivatedSingle = RecurrenceEngine.reactivateCompletedTask(pastSingle, now, utc)
+        assertFalse(reactivatedSingle.isCompleted)
+        assertNull(reactivatedSingle.completedAtMillis)
+        assertEquals(millis(2026, Calendar.DECEMBER, 10, 16, 20), reactivatedSingle.effectiveDueAtMillis)
+
+        val pastMulti = TaskEntity(
+            id = 22L,
+            title = "Vitamines",
+            taskType = TaskType.ONE_TIME,
+            dueAtMillis = millis(2026, Calendar.DECEMBER, 10, 8, 0),
+            isCompleted = true,
+            completedAtMillis = millis(2026, Calendar.DECEMBER, 10, 12, 5),
+            alarmSlotsData = TaskAlarmSlot.encode(
+                listOf(
+                    TaskAlarmSlot(minuteOfDay = 8 * 60, isDoneForCycle = true),
+                    TaskAlarmSlot(minuteOfDay = 12 * 60, isDoneForCycle = true)
+                )
+            )
+        )
+        val reactivatedMulti = RecurrenceEngine.reactivateCompletedTask(pastMulti, now, utc)
+        assertFalse(reactivatedMulti.isCompleted)
+        assertEquals(millis(2026, Calendar.DECEMBER, 11, 8, 0), reactivatedMulti.effectiveDueAtMillis)
+    }
 }

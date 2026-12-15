@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -47,11 +48,14 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -146,6 +150,7 @@ fun SettingsSheet(
     onOpenExactAlarmSettings: () -> Unit,
     onOpenFullScreenAlarmSettings: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onSaveCustomUpdateSource: (String) -> Unit,
     onStartUpdate: (AppUpdateStatus.UpdateAvailable) -> Unit,
     onOpenUnknownSourcesSettings: () -> Unit,
     onInstallReadyApk: (String, String) -> Unit,
@@ -313,6 +318,7 @@ fun SettingsSheet(
                         SettingsUpdateContent(
                             state = state,
                             onCheckForUpdates = onCheckForUpdates,
+                            onSaveCustomUpdateSource = onSaveCustomUpdateSource,
                             onStartUpdate = onStartUpdate,
                             onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
                             onInstallReadyApk = onInstallReadyApk,
@@ -808,6 +814,7 @@ private fun SettingsShareAndContactContent(
 private fun SettingsUpdateContent(
     state: RappelUiState,
     onCheckForUpdates: () -> Unit,
+    onSaveCustomUpdateSource: (String) -> Unit,
     onStartUpdate: (AppUpdateStatus.UpdateAvailable) -> Unit,
     onOpenUnknownSourcesSettings: () -> Unit,
     onInstallReadyApk: (String, String) -> Unit,
@@ -815,10 +822,17 @@ private fun SettingsUpdateContent(
 ) {
     val colors = rappelColors
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val status = state.appUpdateStatus
     val downloadState = state.updateDownloadState
     val isChecking = status is AppUpdateStatus.Checking
     val isUpdateAvailable = status is AppUpdateStatus.UpdateAvailable
+    var isGuideExpanded by remember(state.hasConfiguredUpdateSource) {
+        mutableStateOf(!state.hasConfiguredUpdateSource)
+    }
+    var draftSource by remember(state.customUpdateSource) {
+        mutableStateOf(state.customUpdateSource)
+    }
 
     val appBadgeBitmap = remember(context) {
         loadCachedAppBadgeBitmap(context.applicationContext)
@@ -844,6 +858,7 @@ private fun SettingsUpdateContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .imePadding()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -942,7 +957,7 @@ private fun SettingsUpdateContent(
                         text = if (state.hasConfiguredUpdateSource) {
                             "Dès qu'une nouvelle version est publiée, une notification avec un bouton « Mettre à jour » vous prévient automatiquement."
                         } else {
-                            "Cette copie locale n'est pas encore reliée à votre espace de publication. Installez une version générée depuis GitHub (ou avec RAPPEL_UPDATE_SOURCE configuré) pour recevoir les mises à jour en un clic."
+                            "Cette copie locale n'est pas encore reliée à votre dépôt GitHub. Utilisez l'APK publié sur GitHub Releases ou reliez votre dépôt ci-dessous."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
@@ -1197,7 +1212,7 @@ private fun SettingsUpdateContent(
                     modifier = Modifier.testTag("update_source_not_configured_card")
                 ) {
                     Text(
-                        text = "Aucun canal de mise à jour n'est encore relié à cette copie. Partagez l'APK généré via GitHub (ou avec RAPPEL_UPDATE_SOURCE configuré) pour activer les alertes automatiques.",
+                        text = "Aucun dépôt n'est encore relié à cette copie. Saisissez votre dépôt GitHub ci-dessous (ex. pseudo/Rappel) ou installez l'APK généré via GitHub Releases.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.overdueAmber,
                         modifier = Modifier.padding(16.dp)
@@ -1257,7 +1272,249 @@ private fun SettingsUpdateContent(
             }
         }
 
+        FrostedGlassSurface(
+            shape = RoundedCornerShape(20.dp),
+            fillColor = colors.glassCardFill,
+            borderColor = colors.glassBorderSubtle
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { isGuideExpanded = !isGuideExpanded }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("toggle_github_guide_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.accentContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Public,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Guide GitHub & liaison du dépôt",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = when {
+                                state.hasBuiltInUpdateSource -> "Dépôt GitHub relié automatiquement"
+                                state.customUpdateSource.isNotBlank() -> "Relié à ${state.customUpdateSource}"
+                                else -> "Publier « Rappel » en Public pour vos amis"
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = if (isGuideExpanded) {
+                            Icons.Rounded.KeyboardArrowUp
+                        } else {
+                            Icons.Rounded.KeyboardArrowDown
+                        },
+                        contentDescription = if (isGuideExpanded) "Masquer le guide" else "Afficher le guide",
+                        tint = colors.textSecondary
+                    )
+                }
+
+                AnimatedVisibility(visible = isGuideExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        androidx.compose.material3.HorizontalDivider(
+                            thickness = 1.dp,
+                            color = colors.glassBorderSubtle
+                        )
+
+                        GitHubGuideStepRow(
+                            stepNumber = "1",
+                            title = "Pousser le dépôt « Rappel » en Public",
+                            description = "Menu GitHub d'AI Studio → Push to GitHub → nommez-le Rappel et cochez Public (obligatoire pour vos amis)."
+                        )
+                        GitHubGuideStepRow(
+                            stepNumber = "2",
+                            title = "Attendre la génération automatique",
+                            description = "Dans GitHub → Actions, patientez 2 à 4 min jusqu'à la coche verte : la première version apparaît dans Releases."
+                        )
+                        GitHubGuideStepRow(
+                            stepNumber = "3",
+                            title = "Partager le bon APK à vos amis",
+                            description = "Envoyez le fichier .apk depuis Releases : chaque ami recevra ensuite automatiquement vos futures mises à jour."
+                        )
+
+                        androidx.compose.material3.HorizontalDivider(
+                            thickness = 1.dp,
+                            color = colors.glassBorderSubtle
+                        )
+
+                        if (state.hasBuiltInUpdateSource) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Cette copie est déjà reliée automatiquement à votre dépôt GitHub.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = colors.accentPrimary
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Relier une copie déjà installée",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textPrimary
+                                )
+                                OutlinedTextField(
+                                    value = draftSource,
+                                    onValueChange = { raw ->
+                                        if (raw.length <= 200) {
+                                            draftSource = raw
+                                        }
+                                    },
+                                    label = { Text("Dépôt GitHub (ex. pseudo/Rappel)") },
+                                    placeholder = { Text("votre-pseudo/Rappel") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            focusManager.clearFocus()
+                                            onSaveCustomUpdateSource(draftSource)
+                                        }
+                                    ),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = colors.accentPrimary,
+                                        unfocusedBorderColor = colors.glassBorder,
+                                        focusedTextColor = colors.textPrimary,
+                                        unfocusedTextColor = colors.textPrimary,
+                                        focusedLabelColor = colors.accentPrimary,
+                                        unfocusedLabelColor = colors.textSecondary,
+                                        cursorColor = colors.accentPrimary,
+                                        focusedContainerColor = colors.glassCardFill,
+                                        unfocusedContainerColor = colors.glassCardFill
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("custom_update_source_input")
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (state.customUpdateSource.isNotBlank() || draftSource.isNotBlank()) {
+                                        TextButton(
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                draftSource = ""
+                                                onSaveCustomUpdateSource("")
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "Effacer",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onSaveCustomUpdateSource(draftSource)
+                                        },
+                                        enabled = draftSource.isNotBlank() && !isChecking,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.accentContainer,
+                                            contentColor = colors.accentPrimary
+                                        ),
+                                        contentPadding = PaddingValues(vertical = 12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("save_update_source_button")
+                                    ) {
+                                        Text(
+                                            text = "Relier et vérifier",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun GitHubGuideStepRow(
+    stepNumber: String,
+    title: String,
+    description: String
+) {
+    val colors = rappelColors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(colors.accentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stepNumber,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = colors.accentPrimary
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textPrimary
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = colors.textSecondary
+            )
+        }
     }
 }
 

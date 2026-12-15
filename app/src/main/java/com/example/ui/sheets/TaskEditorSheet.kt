@@ -299,7 +299,7 @@ fun TaskEditorSheet(
                                     .sorted()
                                 val first = mergedTimes.firstOrNull() ?: presetMin
                                 current.copy(
-                                    dueAtMillis = target,
+                                    dueAtMillis = RecurrenceEngine.combineDateWithMinuteOfDay(target, first),
                                     selectedTimesMinutes = mergedTimes,
                                     recurrenceHour = first / 60,
                                     recurrenceMinute = first % 60
@@ -320,6 +320,7 @@ fun TaskEditorSheet(
                                 set(Calendar.MILLISECOND, 0)
                                 if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
                             }
+                            val target = cal.timeInMillis
                             val presetMin = TaskAlarmSlot.fromHourMinute(19, 0)
                             onUpdate { current ->
                                 val mergedTimes = (listOf(presetMin) + current.selectedTimesMinutes.drop(1))
@@ -327,7 +328,7 @@ fun TaskEditorSheet(
                                     .sorted()
                                 val first = mergedTimes.firstOrNull() ?: presetMin
                                 current.copy(
-                                    dueAtMillis = cal.timeInMillis,
+                                    dueAtMillis = RecurrenceEngine.combineDateWithMinuteOfDay(target, first),
                                     selectedTimesMinutes = mergedTimes,
                                     recurrenceHour = first / 60,
                                     recurrenceMinute = first % 60
@@ -347,7 +348,7 @@ fun TaskEditorSheet(
                                     .sorted()
                                 val first = mergedTimes.firstOrNull() ?: presetMin
                                 current.copy(
-                                    dueAtMillis = target,
+                                    dueAtMillis = RecurrenceEngine.combineDateWithMinuteOfDay(target, first),
                                     selectedTimesMinutes = mergedTimes,
                                     recurrenceHour = first / 60,
                                     recurrenceMinute = first % 60

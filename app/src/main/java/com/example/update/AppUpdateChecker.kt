@@ -35,6 +35,19 @@ object AppUpdateChecker {
     fun normalizeUpdateSourceUrl(rawInput: String): String? =
         resolveEndpointCandidates(rawInput).firstOrNull()
 
+    fun normalizeDisplaySource(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+        if (OWNER_REPO_REGEX.matches(trimmed)) {
+            return trimmed
+        }
+        val githubMatch = GITHUB_REPO_URL_REGEX.matchEntire(trimmed)
+        if (githubMatch != null) {
+            return "${githubMatch.groupValues[1]}/${githubMatch.groupValues[2]}"
+        }
+        return trimmed.takeIf { isValidWebUrl(it) }
+    }
+
     internal fun resolveEndpointCandidates(rawInput: String): List<String> {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return emptyList()
@@ -178,7 +191,7 @@ object AppUpdateChecker {
                 val location = connection.getHeaderField("Location").orEmpty().trim()
                 connection.disconnect()
                 if (location.isEmpty() || hop >= 5) {
-                    return connection
+                    error("Invalid or excessive redirect")
                 }
                 val resolved = URL(URL(currentUrl), location).toString()
                 if (!isValidWebUrl(resolved)) {
@@ -315,6 +328,9 @@ object AppUpdateChecker {
         currentVersionCode: Int,
         currentVersionName: String
     ): Boolean {
+        if (remoteVersionCode != null && remoteVersionCode < currentVersionCode) {
+            return false
+        }
         val hasNewerCode = remoteVersionCode != null && remoteVersionCode > currentVersionCode
         val hasNewerName = compareVersionStrings(remoteVersionName, currentVersionName) > 0
         return hasNewerCode || hasNewerName

@@ -617,6 +617,12 @@ object NotificationHelper {
         }
     }
 
+    fun dismissAppUpdateNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(UPDATE_AVAILABLE_NOTIFICATION_ID)
+        }
+    }
+
     private fun buildActionPendingIntent(
         context: Context,
         taskId: Long,

@@ -97,23 +97,9 @@ class TaskRepository(
             refreshGentleNotifications(nowMillis)
             return feedback
         } else {
-            val resetSlots = task.resolvedSlots().map {
-                it.copy(isDoneForCycle = false, snoozedUntilMillis = null, nagCount = 0)
-            }
-            val restoredDue = if (task.effectiveDueAtMillis <= nowMillis) {
-                ((nowMillis + 60 * 60_000L) / 60_000L) * 60_000L
-            } else {
-                task.dueAtMillis
-            }
-            val reactivated = RecurrenceEngine.syncTaskSummaryFromSlots(
-                task = task.copy(
-                    isCompleted = false,
-                    completedAtMillis = null,
-                    snoozedUntilMillis = null,
-                    nagCount = 0
-                ),
-                slots = resetSlots,
-                baseDateMillis = restoredDue
+            val reactivated = RecurrenceEngine.reactivateCompletedTask(
+                task = task,
+                nowMillis = nowMillis
             )
             taskDao.updateTask(reactivated)
             scheduler.schedulePrimaryReminder(reactivated)
@@ -164,25 +150,9 @@ class TaskRepository(
     }
 
     suspend fun rescheduleTask(task: TaskEntity, newDueAtMillis: Long) {
-        val updatedDeadline = if (task.deadlineAtMillis != null && newDueAtMillis > task.deadlineAtMillis) {
-            null
-        } else {
-            task.deadlineAtMillis
-        }
-        val resetSlots = task.resolvedSlots().map {
-            it.copy(isDoneForCycle = false, snoozedUntilMillis = null, nagCount = 0)
-        }
-        val reactivated = RecurrenceEngine.syncTaskSummaryFromSlots(
-            task = task.copy(
-                dueAtMillis = newDueAtMillis,
-                snoozedUntilMillis = null,
-                deadlineAtMillis = updatedDeadline,
-                isCompleted = false,
-                completedAtMillis = null,
-                nagCount = 0
-            ),
-            slots = resetSlots,
-            baseDateMillis = newDueAtMillis
+        val reactivated = RecurrenceEngine.rescheduleTaskToDue(
+            task = task,
+            newDueAtMillis = newDueAtMillis
         )
         taskDao.updateTask(reactivated)
         ReminderRingtoneService.stopIfMatches(appContext, task.id)

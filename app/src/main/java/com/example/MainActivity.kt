@@ -583,6 +583,7 @@ fun RappelApp(
                     onOpenFullScreenAlarmSettings()
                 },
                 onCheckForUpdates = viewModel::checkForAppUpdates,
+                onSaveCustomUpdateSource = viewModel::saveCustomUpdateSource,
                 onStartUpdate = { updateInfo ->
                     viewModel.startInAppUpdate(
                         update = updateInfo,

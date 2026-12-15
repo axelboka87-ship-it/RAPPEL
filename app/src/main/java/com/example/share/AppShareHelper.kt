@@ -88,6 +88,9 @@ object AppShareHelper {
             )
             clipData = ClipData.newUri(context.contentResolver, SHARED_APK_FILENAME, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             if (!preferredPackage.isNullOrBlank()) {
                 setPackage(preferredPackage)
             }
@@ -105,6 +108,9 @@ object AppShareHelper {
 
         val chooser = Intent.createChooser(baseIntent, "Partager Rappel via…").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
         context.startActivity(chooser)
     }

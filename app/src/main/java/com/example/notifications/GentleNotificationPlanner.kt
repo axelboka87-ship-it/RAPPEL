@@ -229,6 +229,7 @@ object GentleNotificationPlanner {
             windowHours = prefs.upcomingReminderWindowHours,
             intervalMinutes = prefs.upcomingReminderIntervalMinutes,
             lastPreReminderKey = prefs.lastPreReminderKey,
+            lastPreReminderSentAtMillis = prefs.lastPreReminderSentAtMillis,
             nowMillis = nowMillis
         )
         if (candidate != null) {
@@ -239,8 +240,7 @@ object GentleNotificationPlanner {
                 slotMinute = candidate.slot.normalizedMinute,
                 tickMillis = candidate.preTriggerMillis
             )
-            val triggerAt = maxOf(candidate.preTriggerMillis, nowMillis + 2_000L)
-            scheduleExactOrIdle(alarmManager, triggerAt, prePi)
+            scheduleExactOrIdle(alarmManager, candidate.scheduledFireAtMillis, prePi)
         }
     }
 
@@ -267,7 +267,8 @@ object GentleNotificationPlanner {
         val slotIndex: Int,
         val slot: TaskAlarmSlot,
         val preTriggerMillis: Long,
-        val triggerAtMillis: Long
+        val triggerAtMillis: Long,
+        val scheduledFireAtMillis: Long = preTriggerMillis
     )
 
     internal fun selectNextPreReminderCandidate(
@@ -275,6 +276,7 @@ object GentleNotificationPlanner {
         windowHours: Int,
         intervalMinutes: Int,
         lastPreReminderKey: String,
+        lastPreReminderSentAtMillis: Long = 0L,
         nowMillis: Long = System.currentTimeMillis()
     ): PreReminderCandidate? {
         val allTriggers = activeTasks
@@ -282,6 +284,12 @@ object GentleNotificationPlanner {
             .flatMap { task ->
                 RecurrenceEngine.activeSlotsWithTrigger(task).map { it.second }
             }
+
+        val earliestAllowedByCooldown = if (lastPreReminderSentAtMillis > 0L) {
+            lastPreReminderSentAtMillis + PRE_REMINDER_ANTI_BURST_MILLIS + 1_000L
+        } else {
+            0L
+        }
 
         var best: PreReminderCandidate? = null
 
@@ -306,19 +314,27 @@ object GentleNotificationPlanner {
                     val key = preReminderKey(task.id, slot.normalizedMinute, tickAt)
                     if (lastPreReminderKey == key) continue
 
+                    val effectiveFireAt = maxOf(tickAt, nowMillis + 2_000L, earliestAllowedByCooldown)
+                    if (effectiveFireAt >= triggerAt - MIN_GAP_BEFORE_ALARM_MILLIS) {
+                        continue
+                    }
+
                     // Éviter toute superposition immédiate avec une autre alarme sonore principale
                     val clashesWithOtherAlarm = allTriggers.any { other ->
-                        other != triggerAt && abs(other - tickAt) < ALARM_CONFLICT_MARGIN_MILLIS
+                        other != triggerAt &&
+                            (abs(other - tickAt) < ALARM_CONFLICT_MARGIN_MILLIS ||
+                                abs(other - effectiveFireAt) < ALARM_CONFLICT_MARGIN_MILLIS)
                     }
                     if (clashesWithOtherAlarm) continue
 
-                    if (best == null || tickAt < best.preTriggerMillis) {
+                    if (best == null || effectiveFireAt < best.scheduledFireAtMillis) {
                         best = PreReminderCandidate(
                             task = task,
                             slotIndex = idx,
                             slot = slot,
                             preTriggerMillis = tickAt,
-                            triggerAtMillis = triggerAt
+                            triggerAtMillis = triggerAt,
+                            scheduledFireAtMillis = effectiveFireAt
                         )
                     }
                     break

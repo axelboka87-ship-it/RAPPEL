@@ -357,4 +357,72 @@ class RappelLogicTest {
         assertFalse(GentleNotificationPlanner.isPreReminderCooldownElapsed(now - 30_000L, now))
         assertTrue(GentleNotificationPlanner.isPreReminderCooldownElapsed(now - 45_000L, now))
     }
+
+    @Test
+    fun normalizeDisplaySource_cleansGithubUrlsAndRejectsInvalidInputs() {
+        assertEquals("phoenix/Rappel", AppUpdateChecker.normalizeDisplaySource("phoenix/Rappel"))
+        assertEquals(
+            "phoenix/Rappel",
+            AppUpdateChecker.normalizeDisplaySource("https://github.com/phoenix/Rappel")
+        )
+        assertEquals(
+            "phoenix/Rappel",
+            AppUpdateChecker.normalizeDisplaySource("https://github.com/phoenix/Rappel/releases/latest")
+        )
+        assertEquals(
+            "https://cdn.example.com/update.json",
+            AppUpdateChecker.normalizeDisplaySource("https://cdn.example.com/update.json")
+        )
+        assertNull(AppUpdateChecker.normalizeDisplaySource(""))
+        assertNull(AppUpdateChecker.normalizeDisplaySource("Rappel"))
+        assertNull(AppUpdateChecker.normalizeDisplaySource("javascript:alert(1)"))
+    }
+
+    @Test
+    fun selectNextPreReminderCandidate_respectsAntiBurstCooldownAcrossMultipleTasks() {
+        val now = millis(2026, Calendar.DECEMBER, 10, 17, 0)
+        val alarmAt = millis(2026, Calendar.DECEMBER, 10, 18, 0)
+
+        val task1 = TaskEntity(id = 101L, title = "Tâche A", dueAtMillis = alarmAt)
+        val task2 = TaskEntity(id = 102L, title = "Tâche B", dueAtMillis = alarmAt)
+        val firedKey1 = GentleNotificationPlanner.preReminderKey(101L, 18 * 60, now)
+
+        val candidate = GentleNotificationPlanner.selectNextPreReminderCandidate(
+            activeTasks = listOf(task1, task2),
+            windowHours = 2,
+            intervalMinutes = 60,
+            lastPreReminderKey = firedKey1,
+            lastPreReminderSentAtMillis = now,
+            nowMillis = now
+        )
+        assertNotNull(candidate)
+        assertEquals(102L, candidate!!.task.id)
+        // Décalé après la fenêtre anti-rafale de 45 s (soit +46 s), évitant la boucle toutes les 2 s
+        assertEquals(now + 46_000L, candidate.scheduledFireAtMillis)
+
+        // Si la fenêtre anti-rafale pousse le pré-rappel dans les 4 min avant l'alarme, aucun pré-rappel n'est planifié
+        val tooCloseAlarm = millis(2026, Calendar.DECEMBER, 10, 17, 4) + 30_000L
+        val taskNear = TaskEntity(id = 103L, title = "Imminente", dueAtMillis = tooCloseAlarm)
+        val skipped = GentleNotificationPlanner.selectNextPreReminderCandidate(
+            activeTasks = listOf(taskNear),
+            windowHours = 2,
+            intervalMinutes = 5,
+            lastPreReminderKey = "",
+            lastPreReminderSentAtMillis = now,
+            nowMillis = now
+        )
+        assertNull(skipped)
+    }
+
+    @Test
+    fun isRemoteNewer_rejectsLowerVersionCodeEvenIfVersionNameLooksHigher() {
+        assertFalse(
+            AppUpdateChecker.isRemoteNewer(
+                remoteVersionCode = 1,
+                remoteVersionName = "2.0.0",
+                currentVersionCode = 2,
+                currentVersionName = "1.1.0"
+            )
+        )
+    }
 }

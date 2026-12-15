@@ -61,6 +61,7 @@ class AppUpdateWorker(
             is AppUpdateStatus.UpToDate, AppUpdateStatus.SourceNotConfigured -> {
                 prefs.lastUpdateCheckAtMillis = now
                 prefs.clearPendingUpdate()
+                NotificationHelper.dismissAppUpdateNotification(applicationContext)
                 Result.success()
             }
 

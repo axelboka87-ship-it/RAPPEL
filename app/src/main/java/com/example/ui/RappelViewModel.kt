@@ -121,6 +121,8 @@ data class RappelUiState(
     val canUseFullScreenIntent: Boolean = true,
     val lastUpdateCheckAtMillis: Long = 0L,
     val hasConfiguredUpdateSource: Boolean = true,
+    val hasBuiltInUpdateSource: Boolean = false,
+    val customUpdateSource: String = "",
     val appUpdateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val bannerUpdateAvailable: AppUpdateStatus.UpdateAvailable? = null,
     val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
@@ -146,6 +148,7 @@ private data class SystemSnapshot(
     val dismissedUpdateVersion: String = "",
     val lastUpdateCheckAtMillis: Long = 0L,
     val hasConfiguredUpdateSource: Boolean = true,
+    val customUpdateSource: String = "",
     val lastSeenAppVersionCode: Int = 0
 )
 
@@ -183,6 +186,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             dismissedUpdateVersion = prefs.dismissedUpdateVersion,
             lastUpdateCheckAtMillis = prefs.lastUpdateCheckAtMillis,
             hasConfiguredUpdateSource = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE).isNotBlank(),
+            customUpdateSource = prefs.updateSourceUrl,
             lastSeenAppVersionCode = prefs.lastSeenAppVersionCode
         )
     )
@@ -355,6 +359,8 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             canUseFullScreenIntent = sys.canUseFullScreenIntent,
             lastUpdateCheckAtMillis = sys.lastUpdateCheckAtMillis,
             hasConfiguredUpdateSource = sys.hasConfiguredUpdateSource,
+            hasBuiltInUpdateSource = BuildConfig.DEFAULT_UPDATE_SOURCE.isNotBlank(),
+            customUpdateSource = sys.customUpdateSource,
             appUpdateStatus = overlay.appUpdateStatus,
             bannerUpdateAvailable = (overlay.appUpdateStatus as? AppUpdateStatus.UpdateAvailable)
                 ?.takeIf { it.latestVersionName != sys.dismissedUpdateVersion },
@@ -371,6 +377,8 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             blurIntensity = systemSnapshotFlow.value.blurIntensity,
             selectedNotificationSound = systemSnapshotFlow.value.selectedNotificationSound,
             hasConfiguredUpdateSource = systemSnapshotFlow.value.hasConfiguredUpdateSource,
+            hasBuiltInUpdateSource = BuildConfig.DEFAULT_UPDATE_SOURCE.isNotBlank(),
+            customUpdateSource = systemSnapshotFlow.value.customUpdateSource,
             currentClockTime = FrenchDateFormatter.formatSystemClockTime(application),
             tutorialStep = if (!prefs.hasCompletedTutorial) 1 else null
         )
@@ -384,13 +392,15 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val lastCheck = prefs.lastUpdateCheckAtMillis
         val dismissed = prefs.dismissedUpdateVersion
         val hasSource = prefs.effectiveUpdateSourceUrl(BuildConfig.DEFAULT_UPDATE_SOURCE).isNotBlank()
+        val customSource = prefs.updateSourceUrl
         systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
             canScheduleExactAlarms = exact,
             hasNotificationPermission = notif,
             canUseFullScreenIntent = fullScreen,
             lastUpdateCheckAtMillis = lastCheck,
             dismissedUpdateVersion = dismissed,
-            hasConfiguredUpdateSource = hasSource
+            hasConfiguredUpdateSource = hasSource,
+            customUpdateSource = customSource
         )
     }
 
@@ -451,7 +461,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             task.effectiveDueAtMillis
         }
         val cal = Calendar.getInstance().apply { timeInMillis = initialDue }
-        val resolvedMinutes = task.resolvedSlots()
+        val baseMinutes = task.resolvedSlots()
             .map { it.normalizedMinute }
             .distinct()
             .sorted()
@@ -463,6 +473,16 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 )
             }
+        val resolvedMinutes = if (
+            task.isCompleted &&
+            task.taskType == TaskType.ONE_TIME &&
+            task.effectiveDueAtMillis <= now &&
+            baseMinutes.size <= 1
+        ) {
+            listOf(TaskAlarmSlot.fromHourMinute(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE)))
+        } else {
+            baseMinutes
+        }
         val firstMinute = resolvedMinutes.first()
         editorFlow.value = TaskEditorState(
             editingTaskId = task.id,
@@ -964,6 +984,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                 is AppUpdateStatus.UpToDate -> {
                     prefs.lastUpdateCheckAtMillis = now
                     prefs.clearPendingUpdate()
+                    NotificationHelper.dismissAppUpdateNotification(getApplication())
                     systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
                     if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
                         appUpdateStatusFlow.value = AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
@@ -972,6 +993,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
                 AppUpdateStatus.SourceNotConfigured -> {
                     prefs.clearPendingUpdate()
+                    NotificationHelper.dismissAppUpdateNotification(getApplication())
                     if (appUpdateStatusFlow.value is AppUpdateStatus.UpdateAvailable) {
                         appUpdateStatusFlow.value = AppUpdateStatus.SourceNotConfigured
                     }
@@ -1160,12 +1182,14 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
                 is AppUpdateStatus.UpToDate -> {
                     prefs.lastUpdateCheckAtMillis = now
                     prefs.clearPendingUpdate()
+                    NotificationHelper.dismissAppUpdateNotification(getApplication())
                     systemSnapshotFlow.value = systemSnapshotFlow.value.copy(lastUpdateCheckAtMillis = now)
                     result
                 }
 
                 AppUpdateStatus.SourceNotConfigured -> {
                     prefs.clearPendingUpdate()
+                    NotificationHelper.dismissAppUpdateNotification(getApplication())
                     AppUpdateStatus.SourceNotConfigured
                 }
 
@@ -1173,6 +1197,59 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             }
             appUpdateStatusFlow.value = cleanResult
         }
+    }
+
+    fun saveCustomUpdateSource(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) {
+            prefs.updateSourceUrl = ""
+            prefs.clearPendingUpdate()
+            prefs.dismissedUpdateVersion = ""
+            prefs.lastNotifiedUpdateVersion = ""
+            prefs.lastUpdateCheckAtMillis = 0L
+            val hasBuiltIn = BuildConfig.DEFAULT_UPDATE_SOURCE.isNotBlank()
+            systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+                customUpdateSource = "",
+                hasConfiguredUpdateSource = hasBuiltIn,
+                dismissedUpdateVersion = "",
+                lastUpdateCheckAtMillis = 0L
+            )
+            if (!hasBuiltIn) {
+                NotificationHelper.dismissAppUpdateNotification(getApplication())
+                appUpdateStatusFlow.value = AppUpdateStatus.SourceNotConfigured
+                updateDownloadStateFlow.value = UpdateDownloadState.Idle
+            } else {
+                checkForAppUpdates()
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                AppUpdateScheduler.ensureScheduled(getApplication(), forceUpdate = true)
+            }
+            snackbarFlow.value = "Liaison manuelle retirée."
+            return
+        }
+
+        val canonical = AppUpdateChecker.normalizeDisplaySource(trimmed)
+        if (canonical == null) {
+            snackbarFlow.value = "Format invalide. Utilisez pseudo/Rappel ou un lien GitHub."
+            return
+        }
+
+        prefs.updateSourceUrl = canonical
+        prefs.clearPendingUpdate()
+        prefs.dismissedUpdateVersion = ""
+        prefs.lastNotifiedUpdateVersion = ""
+        prefs.lastUpdateCheckAtMillis = 0L
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(
+            customUpdateSource = canonical,
+            hasConfiguredUpdateSource = true,
+            dismissedUpdateVersion = "",
+            lastUpdateCheckAtMillis = 0L
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            AppUpdateScheduler.ensureScheduled(getApplication(), forceUpdate = true)
+        }
+        snackbarFlow.value = "Dépôt relié : $canonical"
+        checkForAppUpdates()
     }
 
     fun consumeSnackbar() {

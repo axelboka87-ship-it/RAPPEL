@@ -249,6 +249,132 @@ object RecurrenceEngine {
         )
     }
 
+    fun minuteOfDayFromMillis(
+        millis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Int {
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = millis }
+        return TaskAlarmSlot.fromHourMinute(
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE)
+        )
+    }
+
+    fun reactivateCompletedTask(
+        task: TaskEntity,
+        nowMillis: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): TaskEntity {
+        val resetSlots = task.resolvedSlots(timeZone).map {
+            it.copy(isDoneForCycle = false, snoozedUntilMillis = null, nagCount = 0)
+        }
+        val baseUncompleted = task.copy(
+            isCompleted = false,
+            completedAtMillis = null,
+            snoozedUntilMillis = null,
+            nagCount = 0
+        )
+        if (task.effectiveDueAtMillis > nowMillis) {
+            return syncTaskSummaryFromSlots(
+                task = baseUncompleted,
+                slots = resetSlots,
+                baseDateMillis = task.dueAtMillis,
+                timeZone = timeZone
+            )
+        }
+
+        if (task.taskType == TaskType.RECURRING) {
+            val (nextDue, initialSlots) = computeInitialRecurringSchedule(
+                kind = task.recurrenceKind ?: RecurrenceKind.EVERY_X_DAYS,
+                intervalDays = task.recurrenceIntervalDays,
+                weekdaysMask = task.recurrenceWeekdaysMask,
+                monthDay = task.recurrenceMonthDay,
+                timesMinutes = resetSlots.map { it.normalizedMinute },
+                nowMillis = nowMillis,
+                timeZone = timeZone
+            )
+            return syncTaskSummaryFromSlots(
+                task = baseUncompleted.copy(dueAtMillis = nextDue),
+                slots = initialSlots,
+                baseDateMillis = nextDue,
+                timeZone = timeZone
+            )
+        }
+
+        val restoredDue = ((nowMillis + 60 * 60_000L) / 60_000L) * 60_000L
+        val restoredMinute = minuteOfDayFromMillis(restoredDue, timeZone)
+        if (resetSlots.size <= 1) {
+            return syncTaskSummaryFromSlots(
+                task = baseUncompleted.copy(dueAtMillis = restoredDue),
+                slots = listOf(TaskAlarmSlot(minuteOfDay = restoredMinute)),
+                baseDateMillis = restoredDue,
+                timeZone = timeZone
+            )
+        }
+
+        val markedToday = resetSlots.map { slot ->
+            val slotTime = combineDateWithMinuteOfDay(restoredDue, slot.normalizedMinute, timeZone)
+            slot.copy(isDoneForCycle = slotTime <= nowMillis)
+        }
+        return if (markedToday.any { !it.isDoneForCycle }) {
+            syncTaskSummaryFromSlots(
+                task = baseUncompleted,
+                slots = markedToday,
+                baseDateMillis = restoredDue,
+                timeZone = timeZone
+            )
+        } else {
+            val tomorrowBase = Calendar.getInstance(timeZone).apply {
+                timeInMillis = restoredDue
+                add(Calendar.DAY_OF_YEAR, 1)
+            }.timeInMillis
+            syncTaskSummaryFromSlots(
+                task = baseUncompleted,
+                slots = resetSlots,
+                baseDateMillis = tomorrowBase,
+                timeZone = timeZone
+            )
+        }
+    }
+
+    fun rescheduleTaskToDue(
+        task: TaskEntity,
+        newDueAtMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): TaskEntity {
+        val updatedDeadline = if (task.deadlineAtMillis != null && newDueAtMillis > task.deadlineAtMillis) {
+            null
+        } else {
+            task.deadlineAtMillis
+        }
+        val newMinute = minuteOfDayFromMillis(newDueAtMillis, timeZone)
+        val existingSlots = task.resolvedSlots(timeZone)
+        val targetSlots = if (existingSlots.size > 1 && existingSlots.any { it.normalizedMinute == newMinute }) {
+            existingSlots.map { slot ->
+                slot.copy(
+                    isDoneForCycle = slot.normalizedMinute < newMinute,
+                    snoozedUntilMillis = null,
+                    nagCount = 0
+                )
+            }
+        } else {
+            listOf(TaskAlarmSlot(minuteOfDay = newMinute))
+        }
+        return syncTaskSummaryFromSlots(
+            task = task.copy(
+                dueAtMillis = newDueAtMillis,
+                snoozedUntilMillis = null,
+                deadlineAtMillis = updatedDeadline,
+                isCompleted = false,
+                completedAtMillis = null,
+                nagCount = 0
+            ),
+            slots = targetSlots,
+            baseDateMillis = newDueAtMillis,
+            timeZone = timeZone
+        )
+    }
+
     fun incrementSlotNagCount(
         task: TaskEntity,
         slotMinute: Int,

@@ -36,6 +36,13 @@ class BootReceiver : BroadcastReceiver() {
                 if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                     AppUpdateScheduler.ensureScheduled(appContext)
                 }
+                if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    NotificationHelper.dismissAppUpdateNotification(appContext)
+                    runCatching {
+                        java.io.File(appContext.cacheDir, "shared_apk/Rappel-update.apk").delete()
+                        java.io.File(appContext.cacheDir, "shared_apk/Rappel-update.apk.part").delete()
+                    }
+                }
             } finally {
                 pendingResult.finish()
             }

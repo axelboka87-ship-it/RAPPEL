@@ -255,7 +255,11 @@ fun RescheduleCompletedSheet(
                 RescheduleQuickChip(
                     label = "Dans 1 h",
                     onClick = {
-                        selectedDueAtMillis = System.currentTimeMillis() + 60 * 60_000L
+                        selectedDueAtMillis = Calendar.getInstance().apply {
+                            add(Calendar.HOUR_OF_DAY, 1)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
                     },
                     modifier = Modifier.weight(1f)
                 )
