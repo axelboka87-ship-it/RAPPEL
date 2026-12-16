@@ -37,13 +37,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AlarmOn
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
@@ -799,7 +799,7 @@ private fun SettingsShareAndContactContent(
         )
 
         SettingsCategoryRow(
-            icon = Icons.Outlined.HelpOutline,
+            icon = Icons.AutoMirrored.Outlined.HelpOutline,
             title = "Tutoriel pas à pas",
             subtitle = "Revoir le guide de prise en main.",
             onClick = onReplayTutorial,
@@ -1901,20 +1901,20 @@ private fun SettingsRelancesContent(
 
         Button(
             onClick = {
-                if (intervalValid && parsedInterval != null) {
+                if (parsedInterval != null && intervalValid) {
                     onSetRelanceInterval(parsedInterval)
                 }
-                if (maxCountValid && parsedMaxCount != null) {
+                if (parsedMaxCount != null && maxCountValid) {
                     onSetMaxRelanceCount(parsedMaxCount)
                 }
-                if (morningValid && parsedMorning != null) {
+                if (parsedMorning != null && morningValid) {
                     onSetMorningHour(parsedMorning)
                 }
                 if (state.gentleNotificationsEnabled) {
-                    if (upcomingWindowValid && parsedUpcomingWindow != null) {
+                    if (parsedUpcomingWindow != null && upcomingWindowValid) {
                         onSetUpcomingWindowHours(parsedUpcomingWindow)
                     }
-                    if (upcomingIntervalValid && parsedUpcomingInterval != null) {
+                    if (parsedUpcomingInterval != null && upcomingIntervalValid) {
                         onSetUpcomingIntervalMinutes(parsedUpcomingInterval)
                     }
                 }
