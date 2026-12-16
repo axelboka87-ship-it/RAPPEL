@@ -297,11 +297,13 @@ class RecurrenceEngineTest {
 
     @Test
     fun wallpaperPalettes_areDistinctAcrossAllTenBackgrounds() {
-        assertEquals(12, AppBackground.entries.size)
+        assertEquals(13, AppBackground.entries.size)
         val accents = AppBackground.entries.map { paletteForBackgroundId(it.id).accentPrimary }.toSet()
         assertEquals(AppBackground.entries.size, accents.size)
+        assertEquals(AppBackground.AZURE_SAND, AppBackground.fromId("AZURE_SAND"))
         assertEquals(AppBackground.TURQUOISE_LAGOON, AppBackground.fromId("TURQUOISE_LAGOON"))
         assertEquals(AppBackground.GOLDEN_CROSSWALK, AppBackground.fromId("GOLDEN_CROSSWALK"))
+        assertTrue(AppBackground.AZURE_SAND.isNew)
         assertTrue(AppBackground.TURQUOISE_LAGOON.isNew)
         assertTrue(AppBackground.GOLDEN_CROSSWALK.isNew)
     }

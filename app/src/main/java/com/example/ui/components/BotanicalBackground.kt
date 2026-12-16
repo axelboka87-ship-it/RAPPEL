@@ -57,6 +57,16 @@ enum class AppBackground(
         scrimMidAlpha = 0.24f,
         scrimBottomAlpha = 0.42f
     ),
+    AZURE_SAND(
+        id = "AZURE_SAND",
+        label = "Sable Azur",
+        crispResId = R.drawable.img_bg_azure_sand,
+        blurredResId = R.drawable.img_bg_azure_sand_blur,
+        scrimTopAlpha = 0.60f,
+        scrimMidAlpha = 0.50f,
+        scrimBottomAlpha = 0.66f,
+        isNew = true
+    ),
     TURQUOISE_LAGOON(
         id = "TURQUOISE_LAGOON",
         label = "Lagon Bleu",

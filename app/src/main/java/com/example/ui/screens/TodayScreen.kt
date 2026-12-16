@@ -358,12 +358,12 @@ fun TodayScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "2 nouveaux thèmes disponibles",
+                                    text = "Nouveaux thèmes disponibles",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "Lagon Bleu et Soleil Urbain vous attendent.",
+                                    text = "Sable Azur, Lagon Bleu et Soleil Urbain vous attendent.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary,
                                     maxLines = 1,

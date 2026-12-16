@@ -351,7 +351,34 @@ private val GoldenCrosswalkRappelColors = RappelColors(
     dangerContainer = SharedDangerContainer
 )
 
+private val AzureSandRappelColors = RappelColors(
+    bgDeep = Color(0xFF05151E),
+    bgBase = Color(0xFF09212E),
+    bgElevated = Color(0xFF103042),
+    glassCardFill = Color(0xBD081F2C),
+    glassCardHighlight = SharedHighlight,
+    glassNavFill = Color(0xE0071B26),
+    glassSheetFill = Color(0xF3061923),
+    glassPillFill = Color(0x1FD9F7FF),
+    glassBorder = Color(0x38D9F7FF),
+    glassBorderSubtle = Color(0x22D9F7FF),
+    accentPrimary = Color(0xFF7ADBF5),
+    accentPressed = Color(0xFF5BC5E3),
+    accentMuted = Color(0xFF4296AF),
+    accentContainer = Color(0x307ADBF5),
+    onAccent = Color(0xFF031922),
+    alarmGlow = Color(0xFF145670),
+    textPrimary = Color(0xFFF4FBFE),
+    textSecondary = Color(0xFFADD0DC),
+    textMuted = Color(0xFF759AA8),
+    overdueAmber = SharedOverdueAmber,
+    overdueContainer = SharedOverdueContainer,
+    dangerCoral = SharedDangerCoral,
+    dangerContainer = SharedDangerContainer
+)
+
 fun paletteForBackgroundId(backgroundId: String): RappelColors = when (backgroundId) {
+    "AZURE_SAND" -> AzureSandRappelColors
     "TURQUOISE_LAGOON" -> TurquoiseLagoonRappelColors
     "GOLDEN_CROSSWALK" -> GoldenCrosswalkRappelColors
     "DESK_PLANNER" -> DeskPlannerRappelColors

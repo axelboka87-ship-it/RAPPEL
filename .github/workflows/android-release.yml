@@ -133,7 +133,7 @@ jobs:
             "versionCode": ${{ steps.meta.outputs.version_code }},
             "versionName": "${{ steps.meta.outputs.version_name }}",
             "downloadUrl": "https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/${APK_NAME}",
-            "releaseNotes": "Nouvelle version ${{ steps.meta.outputs.tag }} : 2 nouveaux thèmes visuels (Lagon Bleu et Soleil Urbain), fluidité améliorée et expérience épurée."
+            "releaseNotes": "Nouvelle version ${{ steps.meta.outputs.tag }} : nouveau fond « Sable Azur », réglages de mise à jour épurés et stabilité améliorée."
           }
           EOF
 
@@ -144,8 +144,8 @@ jobs:
           name: "Rappel ${{ steps.meta.outputs.tag }}"
           body: |
             Nouvelle version de Rappel (${{ steps.meta.outputs.tag }}) disponible :
-            - 2 nouveaux thèmes visuels : Lagon Bleu et Soleil Urbain
-            - Défilement et transitions plus fluides
+            - Nouveau fond visuel « Sable Azur »
+            - Réglages de mise à jour épurés
             <!-- versionCode: ${{ steps.meta.outputs.version_code }} -->
           files: |
             dist/*.apk
