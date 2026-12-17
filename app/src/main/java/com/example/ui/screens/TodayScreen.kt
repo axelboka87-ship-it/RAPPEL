@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Spa
@@ -33,8 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -72,8 +71,6 @@ fun TodayScreen(
     onInstallReadyApk: (String, String) -> Unit = { _, _ -> },
     onOpenBrowserFallback: (String) -> Unit = {},
     onDismissUpdate: (String) -> Unit = {},
-    onOpenNewThemes: () -> Unit = {},
-    onDismissWhatsNew: () -> Unit = {},
     headerSpotlightModifier: Modifier = Modifier,
     settingsButtonModifier: Modifier = Modifier,
     firstCheckSpotlightModifier: Modifier = Modifier,
@@ -124,10 +121,10 @@ fun TodayScreen(
             contentPadding = PaddingValues(
                 start = horizontalPad,
                 end = horizontalPad,
-                top = 18.dp,
-                bottom = 124.dp
+                top = 14.dp,
+                bottom = 120.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -139,14 +136,14 @@ fun TodayScreen(
                         Row(
                             modifier = headerSpotlightModifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(colors.accentContainer)
-                                    .border(1.dp, colors.glassBorder, RoundedCornerShape(12.dp))
+                                    .border(1.dp, colors.glassBorderSubtle, RoundedCornerShape(10.dp))
                                     .testTag("app_header_icon")
                             ) {
                                 headerBadgeBitmap?.let { badge ->
@@ -159,7 +156,18 @@ fun TodayScreen(
                                 }
                             }
 
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = welcomeBannerText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    color = colors.accentPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("welcome_user_greeting")
+                                )
                                 Text(
                                     text = state.headerEyebrow,
                                     style = MaterialTheme.typography.labelSmall,
@@ -167,8 +175,21 @@ fun TodayScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (state.currentClockTime.isNotEmpty()) {
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (state.currentClockTime.isNotEmpty()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.glassPillFill,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.glassBorderSubtle)
+                                ) {
                                     Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
@@ -180,9 +201,9 @@ fun TodayScreen(
                                         )
                                         Text(
                                             text = state.currentClockTime,
-                                            style = MaterialTheme.typography.titleMedium.copy(
+                                            style = MaterialTheme.typography.labelLarge.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.5.sp
+                                                letterSpacing = 0.4.sp
                                             ),
                                             color = colors.textPrimary,
                                             modifier = Modifier.testTag("synced_phone_clock")
@@ -190,48 +211,34 @@ fun TodayScreen(
                                     }
                                 }
                             }
-                        }
 
-                        FrostedGlassSurface(
-                            modifier = settingsButtonModifier
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenSettings)
-                                .testTag("settings_button"),
-                            shape = CircleShape,
-                            fillColor = colors.glassCardFill,
-                            borderColor = colors.glassBorder
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
+                            FrostedGlassSurface(
+                                modifier = settingsButtonModifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenSettings)
+                                    .testTag("settings_button"),
+                                shape = CircleShape,
+                                fillColor = colors.glassCardFill,
+                                borderColor = colors.glassBorderSubtle
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "Paramètres des rappels",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = "Paramètres des rappels",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = welcomeBannerText,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        ),
-                        color = colors.accentPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("welcome_user_greeting")
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -250,8 +257,6 @@ fun TodayScreen(
                             modifier = Modifier.padding(bottom = 5.dp)
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
@@ -324,87 +329,6 @@ fun TodayScreen(
                 }
             }
 
-            if (state.showWhatsNewThemesBanner &&
-                state.hasNotificationPermission &&
-                state.bannerUpdateAvailable == null
-            ) {
-                item(key = "whats_new_themes_banner") {
-                    FrostedGlassSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        fillColor = colors.accentContainer,
-                        borderColor = colors.accentPrimary.copy(alpha = 0.45f),
-                        modifier = Modifier.testTag("whats_new_themes_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentPrimary.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Palette,
-                                    contentDescription = null,
-                                    tint = colors.accentPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Nouveaux thèmes disponibles",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "Sable Azur, Lagon Bleu et Soleil Urbain vous attendent.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = onOpenNewThemes,
-                                        shape = CircleShape,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = colors.accentPrimary,
-                                            contentColor = colors.onAccent
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                        modifier = Modifier.testTag("whats_new_open_themes_button")
-                                    ) {
-                                        Text(
-                                            text = "Découvrir",
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = onDismissWhatsNew,
-                                        modifier = Modifier.testTag("whats_new_dismiss_button")
-                                    ) {
-                                        Text(
-                                            text = "Plus tard",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = colors.textSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             if (state.overdueTasks.isNotEmpty()) {
                 item(key = "section_overdue") {

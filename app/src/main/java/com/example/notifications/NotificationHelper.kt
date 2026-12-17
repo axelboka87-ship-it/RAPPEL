@@ -54,7 +54,8 @@ object NotificationHelper {
 
     fun ensureChannelExists(
         context: Context,
-        sound: NotificationSound = currentSelectedSound(context)
+        sound: NotificationSound = currentSelectedSound(context),
+        gentleSound: GentleNotificationSound = currentSelectedGentleSound(context)
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager =
@@ -95,18 +96,37 @@ object NotificationHelper {
                 manager.createNotificationChannel(serviceChannel)
             }
 
-            // Canal distinct pour les notifications simples occasionnelles (style opérateur mobile)
-            if (manager.getNotificationChannel(GENTLE_CHANNEL_ID) == null) {
+            // Canal distinct pour les pré-rappels et résumés avec le son court choisi par défaut
+            if (manager.getNotificationChannel(gentleSound.channelId) == null) {
+                val gentleAudioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
                 val gentleChannel = NotificationChannel(
-                    GENTLE_CHANNEL_ID,
-                    "Messages doux & résumés",
+                    gentleSound.channelId,
+                    "Notifications Rappel · ${gentleSound.label}",
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Résumés discrets du jour et pré-rappels ponctuels sans alarme en boucle"
+                    description = "Résumés du matin et pré-rappels avec son court distinct des alarmes"
+                    enableVibration(false)
+                    setShowBadge(false)
+                    setSound(gentleSound.resolveUri(context), gentleAudioAttrs)
+                }
+                manager.createNotificationChannel(gentleChannel)
+            }
+
+            // Canal discret pour les notifications de mise à jour applicative
+            if (manager.getNotificationChannel(GENTLE_CHANNEL_ID) == null) {
+                val updateChannel = NotificationChannel(
+                    GENTLE_CHANNEL_ID,
+                    "Mises à jour Rappel",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Informations de nouvelle version disponible"
                     enableVibration(false)
                     setShowBadge(false)
                 }
-                manager.createNotificationChannel(gentleChannel)
+                manager.createNotificationChannel(updateChannel)
             }
         }
     }
@@ -114,6 +134,11 @@ object NotificationHelper {
     fun currentSelectedSound(context: Context): NotificationSound {
         val prefs = RappelPreferences(context)
         return NotificationSound.fromId(prefs.selectedNotificationSoundId)
+    }
+
+    fun currentSelectedGentleSound(context: Context): GentleNotificationSound {
+        val prefs = RappelPreferences(context)
+        return GentleNotificationSound.fromId(prefs.selectedGentleNotificationSoundId)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -433,7 +458,8 @@ object NotificationHelper {
         slotMinute: Int = -1
     ) {
         if (!hasNotificationPermission(context)) return
-        ensureChannelExists(context)
+        val gentleSound = currentSelectedGentleSound(context)
+        ensureChannelExists(context, gentleSound = gentleSound)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -455,8 +481,9 @@ object NotificationHelper {
 
         val largeIconBitmap = getLargeIconBitmap(context)
 
-        val builder = NotificationCompat.Builder(context, GENTLE_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, gentleSound.channelId)
             .setSmallIcon(R.drawable.ic_notif_leaf_bell)
+            .setSound(gentleSound.resolveUri(context))
             .apply {
                 if (largeIconBitmap != null) {
                     setLargeIcon(largeIconBitmap)
@@ -533,7 +560,8 @@ object NotificationHelper {
         runCatching {
             manager.activeNotifications.forEach { sbn ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    if (sbn.notification.channelId == GENTLE_CHANNEL_ID &&
+                    val chId = sbn.notification.channelId.orEmpty()
+                    if ((chId == GENTLE_CHANNEL_ID || chId.startsWith("rappel_gentle_")) &&
                         sbn.id != UPDATE_AVAILABLE_NOTIFICATION_ID
                     ) {
                         compat.cancel(sbn.id)

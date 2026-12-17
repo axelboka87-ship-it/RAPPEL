@@ -250,7 +250,7 @@ fun rememberCachedSmallIconBitmap(
     val cached = remember(resId) { badgeBitmapCache.get(resId) }
     val loaded by produceState(initialValue = cached, key1 = resId) {
         if (value == null) {
-            value = withContext(Dispatchers.Default) {
+            value = withContext(Dispatchers.IO) {
                 badgeBitmapCache.get(resId) ?: runCatching {
                     val opts = BitmapFactory.Options().apply {
                         inSampleSize = sampleSize
@@ -303,7 +303,7 @@ fun BotanicalBackground(
     }
 
     LaunchedEffect(selectedBackground, blurIntensity, targetResId) {
-        val readyBitmap = backgroundBitmapCache.get(targetResId) ?: withContext(Dispatchers.Default) {
+        val readyBitmap = backgroundBitmapCache.get(targetResId) ?: withContext(Dispatchers.IO) {
             decodeBackgroundBitmapSync(context, targetResId)
         }
         activeLayer = BackgroundLayerState(
@@ -321,7 +321,7 @@ fun BotanicalBackground(
     ) {
         Crossfade(
             targetState = activeLayer,
-            animationSpec = tween(durationMillis = 200),
+            animationSpec = tween(durationMillis = 140),
             label = "bg_transition"
         ) { layer ->
             val extraVeil = when (layer.blur) {
@@ -367,18 +367,17 @@ fun BotanicalBackground(
 }
 
 /**
- * Carte ou panneau verre dépoli léger : rendu optimisé à une seule passe avec reflet en cache GPU.
+ * Carte ou panneau verre dépoli minimaliste : rendu en une seule passe légère sans surcouche dégradée.
  */
 @Composable
 fun FrostedGlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     fillColor: Color = rappelColors.glassCardFill,
     borderColor: Color = rappelColors.glassBorder,
     borderWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val highlight = rappelColors.glassCardHighlight
     Surface(
         modifier = modifier,
         shape = shape,
@@ -387,17 +386,6 @@ fun FrostedGlassSurface(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Box(
-            modifier = Modifier.drawWithCache {
-                val highlightBrush = Brush.verticalGradient(
-                    0.0f to highlight,
-                    1.0f to Color.Transparent
-                )
-                onDrawBehind {
-                    drawRect(brush = highlightBrush)
-                }
-            },
-            content = content
-        )
+        Box(content = content)
     }
 }

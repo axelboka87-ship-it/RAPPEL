@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,7 +34,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,28 +76,20 @@ fun TaskCard(
         colors.glassCardFill
     }
 
-    val circleFill by animateColorAsState(
-        targetValue = if (task.isCompleted) colors.accentPrimary else Color.Transparent,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "check_fill"
-    )
-    val circleBorder by animateColorAsState(
-        targetValue = when {
-            task.isCompleted -> colors.accentPrimary
-            isOverdue -> colors.overdueAmber.copy(alpha = 0.9f)
-            else -> colors.accentPrimary.copy(alpha = 0.72f)
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "check_border"
-    )
+    val circleFill = if (task.isCompleted) colors.accentPrimary else Color.Transparent
+    val circleBorder = when {
+        task.isCompleted -> colors.accentPrimary
+        isOverdue -> colors.overdueAmber.copy(alpha = 0.88f)
+        else -> colors.accentPrimary.copy(alpha = 0.70f)
+    }
 
     FrostedGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("task_card_${task.id}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(18.dp),
         fillColor = fillColor,
         borderColor = borderColor,
         borderWidth = 1.dp
@@ -109,7 +97,7 @@ fun TaskCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Petite encoche circulaire toujours visible pour valider la tâche en un geste

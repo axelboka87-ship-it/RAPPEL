@@ -52,6 +52,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.analytics.RappelAnalytics
 import com.example.notifications.NotificationHelper
 import com.example.ui.RappelTab
 import com.example.ui.RappelViewModel
@@ -233,6 +234,12 @@ fun RappelApp(
 
     var hasAutoRequestedNotif by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(state.selectedTab) {
+        RappelAnalytics.logScreenView(
+            if (state.selectedTab == RappelTab.TODAY) "today" else "all_tasks"
+        )
+    }
+
     LaunchedEffect(isTutorialActive, state.hasNotificationPermission) {
         if (!isTutorialActive &&
             !hasAutoRequestedNotif &&
@@ -349,7 +356,7 @@ fun RappelApp(
                 ) {
                     Crossfade(
                         targetState = state.selectedTab,
-                        animationSpec = tween(durationMillis = 140),
+                        animationSpec = tween(durationMillis = 80),
                         label = "tab_crossfade"
                     ) { tab ->
                         saveableStateHolder.SaveableStateProvider(key = tab.name) {
@@ -381,8 +388,6 @@ fun RappelApp(
                                         }
                                     },
                                     onDismissUpdate = viewModel::dismissUpdateBanner,
-                                    onOpenNewThemes = viewModel::openSettingsAtAppearance,
-                                    onDismissWhatsNew = viewModel::dismissWhatsNewBanner,
                                     headerSpotlightModifier = if (isTutorialActive) {
                                         Modifier.onGloballyPositioned { coords ->
                                             tutorialTargets[TutorialTargetKey.HEADER_CLOCK] = coords.boundsInRoot()
@@ -552,6 +557,7 @@ fun RappelApp(
                 onSelectBackground = viewModel::setBackground,
                 onSelectBlurIntensity = viewModel::setBlurIntensity,
                 onSelectNotificationSound = viewModel::setNotificationSound,
+                onSelectGentleSound = viewModel::setGentleNotificationSound,
                 onSetRelanceInterval = viewModel::setAutoRelanceInterval,
                 onSetMaxRelanceCount = viewModel::setMaxRelanceCount,
                 onSetDefaultAutoRelance = viewModel::setDefaultAutoRelance,

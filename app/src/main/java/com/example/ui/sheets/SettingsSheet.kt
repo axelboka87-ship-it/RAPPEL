@@ -1,6 +1,7 @@
 package com.example.ui.sheets
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -101,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import com.example.BuildConfig
 import com.example.data.local.RappelPreferences
+import com.example.notifications.GentleNotificationSound
 import com.example.notifications.NotificationSound
 import com.example.notifications.SoundPreviewPlayer
 import com.example.ui.RappelUiState
@@ -131,6 +134,7 @@ fun SettingsSheet(
     onSelectBackground: (AppBackground) -> Unit,
     onSelectBlurIntensity: (BlurIntensity) -> Unit,
     onSelectNotificationSound: (NotificationSound) -> Unit,
+    onSelectGentleSound: (GentleNotificationSound) -> Unit,
     onSetRelanceInterval: (Int) -> Unit,
     onSetMaxRelanceCount: (Int) -> Unit,
     onSetDefaultAutoRelance: (Boolean) -> Unit,
@@ -238,7 +242,7 @@ fun SettingsSheet(
             AnimatedContent(
                 targetState = section,
                 transitionSpec = {
-                    androidx.compose.animation.core.tween<Float>(140).let { spec ->
+                    androidx.compose.animation.core.tween<Float>(90).let { spec ->
                         fadeIn(spec) togetherWith fadeOut(spec)
                     }
                 },
@@ -266,15 +270,29 @@ fun SettingsSheet(
                         SettingsAmbianceAndSoundContent(
                             state = state,
                             playingSoundId = playingSoundId,
+                            onStopPreview = {
+                                previewPlayer.stop()
+                                playingSoundId = null
+                            },
                             onSelectBackground = onSelectBackground,
                             onSelectBlurIntensity = onSelectBlurIntensity,
-                            onSelectAndPreviewSound = { sound ->
-                                onSelectNotificationSound(sound)
-                                val willStop = playingSoundId == sound.id
-                                previewPlayer.play(context, sound) {
+                            onSelectAndPreviewGentleSound = { sound ->
+                                onSelectGentleSound(sound)
+                                val key = "gentle_${sound.id}"
+                                val willStop = playingSoundId == key
+                                previewPlayer.playGentleNotification(context, sound) {
                                     playingSoundId = null
                                 }
-                                playingSoundId = if (willStop) null else sound.id
+                                playingSoundId = if (willStop) null else key
+                            },
+                            onSelectAndPreviewAlarmSound = { sound ->
+                                onSelectNotificationSound(sound)
+                                val key = "alarm_${sound.id}"
+                                val willStop = playingSoundId == key
+                                previewPlayer.playAlarm(context, sound) {
+                                    playingSoundId = null
+                                }
+                                playingSoundId = if (willStop) null else key
                             }
                         )
                     }
@@ -360,7 +378,7 @@ private fun SettingsRootContent(
         SettingsCategoryRow(
             icon = Icons.Outlined.Palette,
             title = "Ambiance & Son",
-            subtitle = "${state.selectedBackground.label} · ${state.selectedNotificationSound.label}",
+            subtitle = "${state.selectedBackground.label} · Notif : ${state.selectedGentleSound.label} · Alarme : ${state.selectedNotificationSound.label}",
             onClick = { onNavigate(SettingsSection.AMBIANCE_SOUND) },
             modifier = Modifier.testTag("settings_nav_appearance")
         )
@@ -616,153 +634,291 @@ private fun SettingsProfileContent(
     }
 }
 
+private enum class SoundCategoryTab {
+    GENTLE,
+    ALARM
+}
+
 @Composable
 private fun SettingsAmbianceAndSoundContent(
     state: RappelUiState,
     playingSoundId: String?,
+    onStopPreview: () -> Unit,
     onSelectBackground: (AppBackground) -> Unit,
     onSelectBlurIntensity: (BlurIntensity) -> Unit,
-    onSelectAndPreviewSound: (NotificationSound) -> Unit
+    onSelectAndPreviewGentleSound: (GentleNotificationSound) -> Unit,
+    onSelectAndPreviewAlarmSound: (NotificationSound) -> Unit
 ) {
     val colors = rappelColors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+    var soundTab by remember { mutableStateOf(SoundCategoryTab.GENTLE) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "Arrière-plan (${AppBackground.entries.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textSecondary
-            )
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 6.dp)
-            ) {
-                items(
-                    items = AppBackground.entries,
-                    key = { it.id }
-                ) { bg ->
-                    val selected = state.selectedBackground == bg
-                    BackgroundPreviewCard(
-                        background = bg,
-                        selected = selected,
-                        onClick = { onSelectBackground(bg) },
-                        modifier = Modifier.testTag("bg_option_${bg.id.lowercase()}")
-                    )
+        item(key = "bg_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Arrière-plan (${AppBackground.entries.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(end = 6.dp)
+                ) {
+                    items(
+                        items = AppBackground.entries,
+                        key = { it.id }
+                    ) { bg ->
+                        val selected = state.selectedBackground == bg
+                        BackgroundPreviewCard(
+                            background = bg,
+                            selected = selected,
+                            onClick = { onSelectBackground(bg) },
+                            modifier = Modifier.testTag("bg_option_${bg.id.lowercase()}")
+                        )
+                    }
                 }
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Effet flou",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textSecondary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BlurIntensity.entries.forEach { level ->
-                    val selected = state.blurIntensity == level
+        item(key = "blur_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Effet flou",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BlurIntensity.entries.forEach { level ->
+                        val selected = state.blurIntensity == level
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .clickable { onSelectBlurIntensity(level) }
+                                .testTag("blur_option_${level.id.lowercase()}"),
+                            shape = CircleShape,
+                            color = if (selected) colors.accentContainer else colors.glassPillFill,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) colors.accentPrimary else colors.glassBorderSubtle
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = level.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) colors.accentPrimary else colors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "sound_tabs_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Sons & Sonneries · Touchez pour écouter",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val gentleSelected = soundTab == SoundCategoryTab.GENTLE
+                    val alarmSelected = soundTab == SoundCategoryTab.ALARM
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
-                            .clickable { onSelectBlurIntensity(level) }
-                            .testTag("blur_option_${level.id.lowercase()}"),
+                            .clickable {
+                                if (!gentleSelected) {
+                                    onStopPreview()
+                                    soundTab = SoundCategoryTab.GENTLE
+                                }
+                            }
+                            .testTag("sound_tab_gentle"),
                         shape = CircleShape,
-                        color = if (selected) colors.accentContainer else colors.glassPillFill,
+                        color = if (gentleSelected) colors.accentPrimary else colors.glassPillFill,
                         border = BorderStroke(
                             1.dp,
-                            if (selected) colors.accentPrimary else colors.glassBorderSubtle
+                            if (gentleSelected) colors.accentPrimary else colors.glassBorderSubtle
                         )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = level.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) colors.accentPrimary else colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Sonnerie · Touchez un son pour l'écouter",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textSecondary
-            )
-            NotificationSound.entries.forEach { sound ->
-                val selected = state.selectedNotificationSound == sound
-                val isPlaying = playingSoundId == sound.id
-                FrostedGlassSurface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelectAndPreviewSound(sound) }
-                        .testTag("sound_option_${sound.id.lowercase()}"),
-                    shape = RoundedCornerShape(16.dp),
-                    fillColor = if (selected) colors.accentContainer else colors.glassCardFill,
-                    borderColor = if (selected) colors.accentPrimary else colors.glassBorderSubtle
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) colors.accentPrimary else colors.glassPillFill),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
-                                contentDescription = if (isPlaying) "Arrêter" else "Écouter",
-                                tint = if (selected) colors.onAccent else colors.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = sound.label,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                                color = if (selected) colors.accentPrimary else colors.textPrimary,
+                                text = "Notifications (${GentleNotificationSound.entries.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (gentleSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (gentleSelected) colors.onAccent else colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = "Durée ${sound.durationLabel} · Alarme en boucle",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = colors.textSecondary
-                            )
                         }
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Son sélectionné",
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(20.dp)
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                if (!alarmSelected) {
+                                    onStopPreview()
+                                    soundTab = SoundCategoryTab.ALARM
+                                }
+                            }
+                            .testTag("sound_tab_alarm"),
+                        shape = CircleShape,
+                        color = if (alarmSelected) colors.accentPrimary else colors.glassPillFill,
+                        border = BorderStroke(
+                            1.dp,
+                            if (alarmSelected) colors.accentPrimary else colors.glassBorderSubtle
+                        )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Alarmes (${NotificationSound.entries.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (alarmSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (alarmSelected) colors.onAccent else colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
+                Text(
+                    text = if (soundTab == SoundCategoryTab.GENTLE) {
+                        "Sons courts joués une seule fois pour vos pré-rappels et le résumé du matin."
+                    } else {
+                        "Sonneries jouées en boucle à l'heure exacte jusqu'à arrêt, report ou validation."
+                    },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                    color = colors.textMuted
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        if (soundTab == SoundCategoryTab.GENTLE) {
+            items(
+                items = GentleNotificationSound.entries,
+                key = { "gentle_${it.id}" },
+                contentType = { "sound_row" }
+            ) { sound ->
+                val selected = state.selectedGentleSound == sound
+                val isPlaying = playingSoundId == "gentle_${sound.id}"
+                val defaultTag = if (sound == GentleNotificationSound.DEFAULT) " · Par défaut" else ""
+                SoundOptionRow(
+                    title = sound.label,
+                    subtitle = "Durée ${sound.durationLabel}$defaultTag · Notification courte",
+                    selected = selected,
+                    isPlaying = isPlaying,
+                    onClick = { onSelectAndPreviewGentleSound(sound) },
+                    modifier = Modifier.testTag("gentle_sound_option_${sound.id.lowercase()}")
+                )
+            }
+        } else {
+            items(
+                items = NotificationSound.entries,
+                key = { "alarm_${it.id}" },
+                contentType = { "sound_row" }
+            ) { sound ->
+                val selected = state.selectedNotificationSound == sound
+                val isPlaying = playingSoundId == "alarm_${sound.id}"
+                val defaultTag = if (sound == NotificationSound.DEFAULT) " · Par défaut" else ""
+                SoundOptionRow(
+                    title = sound.label,
+                    subtitle = "Durée ${sound.durationLabel}$defaultTag · Alarme en boucle",
+                    selected = selected,
+                    isPlaying = isPlaying,
+                    onClick = { onSelectAndPreviewAlarmSound(sound) },
+                    modifier = Modifier.testTag("sound_option_${sound.id.lowercase()}")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoundOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = rappelColors
+    FrostedGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        fillColor = if (selected) colors.accentContainer else colors.glassCardFill,
+        borderColor = if (selected) colors.accentPrimary else colors.glassBorderSubtle
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) colors.accentPrimary else colors.glassPillFill),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                    contentDescription = if (isPlaying) "Arrêter" else "Écouter",
+                    tint = if (selected) colors.onAccent else colors.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                    color = if (selected) colors.accentPrimary else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Son sélectionné",
+                    tint = colors.accentPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
     }
 }
 
@@ -1428,43 +1584,43 @@ private fun SettingsRelancesContent(
             .fillMaxWidth()
             .imePadding()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         FrostedGlassSurface(
             shape = RoundedCornerShape(18.dp),
             fillColor = colors.glassCardFill,
             borderColor = colors.glassBorderSubtle
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
                         text = "Relancer par défaut",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Activé automatiquement sur les nouvelles tâches ponctuelles",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = state.defaultAutoRelanceEnabled,
+                        onCheckedChange = onSetDefaultAutoRelance,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.onAccent,
+                            checkedTrackColor = colors.accentPrimary,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.glassPillFill
+                        )
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = state.defaultAutoRelanceEnabled,
-                    onCheckedChange = onSetDefaultAutoRelance,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onAccent,
-                        checkedTrackColor = colors.accentPrimary,
-                        uncheckedThumbColor = colors.textSecondary,
-                        uncheckedTrackColor = colors.glassPillFill
-                    )
-                )
+                SettingExampleHint("Ex. Si une tâche prévue à 14h00 est manquée, Rappel sonne de nouveau automatiquement.")
             }
         }
 
@@ -1473,37 +1629,37 @@ private fun SettingsRelancesContent(
             fillColor = colors.glassCardFill,
             borderColor = colors.glassBorderSubtle
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
                         text = "Rappels préventifs & résumé du matin",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Prévient régulièrement avant chaque échéance selon vos réglages, sans alarme en boucle",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = state.gentleNotificationsEnabled,
+                        onCheckedChange = onSetGentleNotifications,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.onAccent,
+                            checkedTrackColor = colors.accentPrimary,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.glassPillFill
+                        ),
+                        modifier = Modifier.testTag("gentle_notifications_switch")
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = state.gentleNotificationsEnabled,
-                    onCheckedChange = onSetGentleNotifications,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onAccent,
-                        checkedTrackColor = colors.accentPrimary,
-                        uncheckedThumbColor = colors.textSecondary,
-                        uncheckedTrackColor = colors.glassPillFill
-                    ),
-                    modifier = Modifier.testTag("gentle_notifications_switch")
-                )
+                SettingExampleHint("Ex. À 09h10 : « 2 rappels aujourd'hui », puis un avis discret avant chaque heure prévue.")
             }
         }
 
@@ -1553,6 +1709,7 @@ private fun SettingsRelancesContent(
                         )
                     }
                 }
+                SettingExampleHint("Ex. Réglé sur 6 h pour un rappel à 18h00 → les avis démarrent à 12h00.")
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1605,6 +1762,7 @@ private fun SettingsRelancesContent(
                         )
                     }
                 }
+                SettingExampleHint("Ex. Réglé sur 30 min avant 18h00 → avis à 17h00 puis 17h30.")
             }
         }
 
@@ -1654,6 +1812,7 @@ private fun SettingsRelancesContent(
                     )
                 }
             }
+            SettingExampleHint("Ex. Réglé sur 30 min → une alarme manquée à 10h00 relance à 10h30.")
         }
 
         // Nombre maximal de relances personnalisé
@@ -1702,6 +1861,7 @@ private fun SettingsRelancesContent(
                     )
                 }
             }
+            SettingExampleHint("Ex. 12× toutes les 30 min = relances actives pendant 6 h au maximum.")
         }
 
         // Heure personnalisée pour "Demain"
@@ -1750,6 +1910,7 @@ private fun SettingsRelancesContent(
                     )
                 }
             }
+            SettingExampleHint("Ex. Réglé sur 09:00 → « Demain » planifie à 09h00 et le résumé du jour arrive vers 09h10.")
         }
 
         Button(
@@ -1792,6 +1953,20 @@ private fun SettingsRelancesContent(
 
         Spacer(modifier = Modifier.height(10.dp))
     }
+}
+
+@Composable
+private fun SettingExampleHint(example: String) {
+    val colors = rappelColors
+    Text(
+        text = example,
+        style = MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        ),
+        color = colors.accentPrimary.copy(alpha = 0.90f),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -1986,7 +2161,9 @@ private fun loadCachedAppBadgeBitmap(context: Context): ImageBitmap? {
 private fun loadDownsampledThumbnail(context: Context, resId: Int): ImageBitmap? {
     backgroundThumbnailCache.get(resId)?.let { return it }
     val options = BitmapFactory.Options().apply {
-        inSampleSize = 4
+        inSampleSize = 8
+        inPreferredConfig = Bitmap.Config.RGB_565
+        inDither = true
     }
     val bitmap = runCatching {
         BitmapFactory.decodeResource(context.resources, resId, options)

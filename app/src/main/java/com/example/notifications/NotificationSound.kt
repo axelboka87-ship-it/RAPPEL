@@ -7,6 +7,76 @@ import android.net.Uri
 import androidx.annotation.RawRes
 import com.example.R
 
+/**
+ * Sons courts dédiés aux notifications simples (pré-rappels et résumé du matin).
+ * Tous ces sons sont distincts des sonneries d'alarme en boucle.
+ */
+enum class GentleNotificationSound(
+    val id: String,
+    val label: String,
+    val durationLabel: String,
+    val channelId: String,
+    @RawRes val rawResId: Int
+) {
+    ECLAT_051(
+        id = "ECLAT_051",
+        label = "Éclat doux",
+        durationLabel = "2 s",
+        channelId = "rappel_gentle_eclat_051_v3",
+        rawResId = R.raw.notif_eclat_051
+    ),
+    CHIME_CLAIRE(
+        id = "CHIME_CLAIRE",
+        label = "Carillon clair",
+        durationLabel = "3 s",
+        channelId = "rappel_gentle_chime_claire_v3",
+        rawResId = R.raw.notif_chime_claire
+    ),
+    SONNERIE_DOUCE(
+        id = "SONNERIE_DOUCE",
+        label = "Sonnerie douce",
+        durationLabel = "7 s",
+        channelId = "rappel_gentle_sonnerie_douce_v3",
+        rawResId = R.raw.notif_sonnerie_douce
+    ),
+    CARILLON_VIF(
+        id = "CARILLON_VIF",
+        label = "Carillon vif",
+        durationLabel = "7 s",
+        channelId = "rappel_gentle_carillon_vif_v3",
+        rawResId = R.raw.notif_carillon_vif
+    ),
+    SONNERIE_055(
+        id = "SONNERIE_055",
+        label = "Tonalité 055",
+        durationLabel = "8 s",
+        channelId = "rappel_gentle_sonnerie_055_v3",
+        rawResId = R.raw.notif_sonnerie_055
+    ),
+    BULLES(
+        id = "BULLES",
+        label = "Bulles légères",
+        durationLabel = "13 s",
+        channelId = "rappel_gentle_bulles_v3",
+        rawResId = R.raw.notif_bulles
+    );
+
+    fun resolveUri(context: Context): Uri {
+        return Uri.parse("android.resource://${context.packageName}/$rawResId")
+    }
+
+    companion object {
+        val DEFAULT: GentleNotificationSound = ECLAT_051
+
+        fun fromId(id: String): GentleNotificationSound =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/**
+ * Sonneries mélodiques dédiées aux alarmes plein écran et relances en boucle.
+ * Catalogue strictement distinct des sons de notification.
+ */
 enum class NotificationSound(
     val id: String,
     val label: String,
@@ -14,47 +84,12 @@ enum class NotificationSound(
     val channelId: String,
     @RawRes val rawResId: Int
 ) {
-    CHIME_CLAIRE(
-        id = "CHIME_CLAIRE",
-        label = "Carillon clair",
-        durationLabel = "3 s",
-        channelId = "rappel_mp3_chime_claire_v2",
-        rawResId = R.raw.notif_chime_claire
-    ),
-    ECLAT_051(
-        id = "ECLAT_051",
-        label = "Éclat doux",
-        durationLabel = "2 s",
-        channelId = "rappel_mp3_eclat_051_v2",
-        rawResId = R.raw.notif_eclat_051
-    ),
-    SONNERIE_DOUCE(
-        id = "SONNERIE_DOUCE",
-        label = "Sonnerie douce",
-        durationLabel = "7 s",
-        channelId = "rappel_mp3_sonnerie_douce_v2",
-        rawResId = R.raw.notif_sonnerie_douce
-    ),
-    CARILLON_VIF(
-        id = "CARILLON_VIF",
-        label = "Carillon vif",
-        durationLabel = "7 s",
-        channelId = "rappel_mp3_carillon_vif_v2",
-        rawResId = R.raw.notif_carillon_vif
-    ),
-    SONNERIE_055(
-        id = "SONNERIE_055",
-        label = "Tonalité 055",
-        durationLabel = "8 s",
-        channelId = "rappel_mp3_sonnerie_055_v2",
-        rawResId = R.raw.notif_sonnerie_055
-    ),
-    BULLES(
-        id = "BULLES",
-        label = "Bulles légères",
-        durationLabel = "13 s",
-        channelId = "rappel_mp3_bulles_v2",
-        rawResId = R.raw.notif_bulles
+    APPEL_MODERNE(
+        id = "APPEL_MODERNE",
+        label = "Sonnerie moderne",
+        durationLabel = "28 s",
+        channelId = "rappel_mp3_appel_moderne_v2",
+        rawResId = R.raw.notif_appel_moderne
     ),
     MOBILE_PUR(
         id = "MOBILE_PUR",
@@ -62,13 +97,6 @@ enum class NotificationSound(
         durationLabel = "15 s",
         channelId = "rappel_mp3_mobile_pur_v2",
         rawResId = R.raw.notif_mobile_pur
-    ),
-    APPEL_MODERNE(
-        id = "APPEL_MODERNE",
-        label = "Sonnerie moderne",
-        durationLabel = "28 s",
-        channelId = "rappel_mp3_appel_moderne_v2",
-        rawResId = R.raw.notif_appel_moderne
     ),
     HORIZON_30S(
         id = "HORIZON_30S",
@@ -125,33 +153,62 @@ enum class NotificationSound(
     }
 
     companion object {
+        val DEFAULT: NotificationSound = APPEL_MODERNE
+
         fun fromId(id: String): NotificationSound =
-            entries.firstOrNull { it.id == id } ?: CHIME_CLAIRE
+            entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
 
 class SoundPreviewPlayer {
     private var mediaPlayer: MediaPlayer? = null
-    private var currentSoundId: String? = null
+    private var currentPreviewKey: String? = null
 
-    fun isPlaying(soundId: String): Boolean = mediaPlayer != null && currentSoundId == soundId
-
-    fun play(
+    fun playAlarm(
         context: Context,
         sound: NotificationSound,
         onFinished: () -> Unit = {}
     ) {
-        if (isPlaying(sound.id)) {
+        playUri(
+            context = context,
+            previewKey = "alarm_${sound.id}",
+            uri = sound.resolveUri(context),
+            usage = AudioAttributes.USAGE_ALARM,
+            onFinished = onFinished
+        )
+    }
+
+    fun playGentleNotification(
+        context: Context,
+        sound: GentleNotificationSound,
+        onFinished: () -> Unit = {}
+    ) {
+        playUri(
+            context = context,
+            previewKey = "gentle_${sound.id}",
+            uri = sound.resolveUri(context),
+            usage = AudioAttributes.USAGE_NOTIFICATION,
+            onFinished = onFinished
+        )
+    }
+
+    private fun playUri(
+        context: Context,
+        previewKey: String,
+        uri: Uri,
+        usage: Int,
+        onFinished: () -> Unit
+    ) {
+        if (mediaPlayer != null && currentPreviewKey == previewKey) {
             stop()
             onFinished()
             return
         }
         stop()
-        currentSoundId = sound.id
+        currentPreviewKey = previewKey
         try {
-            val uri = sound.resolveUri(context)
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             mediaPlayer = MediaPlayer().apply {
@@ -161,7 +218,7 @@ class SoundPreviewPlayer {
                     mp.release()
                     if (mediaPlayer === mp) {
                         mediaPlayer = null
-                        currentSoundId = null
+                        currentPreviewKey = null
                     }
                     onFinished()
                 }
@@ -169,7 +226,7 @@ class SoundPreviewPlayer {
                     mp.release()
                     if (mediaPlayer === mp) {
                         mediaPlayer = null
-                        currentSoundId = null
+                        currentPreviewKey = null
                     }
                     onFinished()
                     true
@@ -184,7 +241,7 @@ class SoundPreviewPlayer {
     }
 
     fun stop() {
-        currentSoundId = null
+        currentPreviewKey = null
         mediaPlayer?.let { mp ->
             try {
                 if (mp.isPlaying) mp.stop()

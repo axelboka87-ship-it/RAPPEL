@@ -15,12 +15,14 @@ import com.example.domain.FrenchDateFormatter
 import com.example.domain.RecurrenceEngine
 import com.example.notifications.ActiveAlarmPopup
 import com.example.notifications.AlarmActivity
+import com.example.notifications.GentleNotificationSound
 import com.example.notifications.InAppAlarmPopupBus
 import com.example.notifications.NotificationHelper
 import com.example.notifications.NotificationSound
 import com.example.notifications.ReminderRingtoneService
 import com.example.notifications.ReminderScheduler
 import com.example.BuildConfig
+import com.example.analytics.RappelAnalytics
 import com.example.ui.components.AppBackground
 import com.example.ui.components.BlurIntensity
 import com.example.update.AppUpdateChecker
@@ -103,12 +105,12 @@ data class RappelUiState(
     val rescheduleTargetTask: TaskEntity? = null,
     val isSettingsOpen: Boolean = false,
     val settingsTarget: SettingsTarget = SettingsTarget.ROOT,
-    val showWhatsNewThemesBanner: Boolean = false,
     val isShareSheetOpen: Boolean = false,
     val tutorialStep: Int? = null,
     val selectedBackground: AppBackground = AppBackground.FOREST,
     val blurIntensity: BlurIntensity = BlurIntensity.MEDIUM,
-    val selectedNotificationSound: NotificationSound = NotificationSound.CHIME_CLAIRE,
+    val selectedNotificationSound: NotificationSound = NotificationSound.DEFAULT,
+    val selectedGentleSound: GentleNotificationSound = GentleNotificationSound.DEFAULT,
     val autoRelanceIntervalMinutes: Int = RappelPreferences.DEFAULT_RELANCE_INTERVAL_MINUTES,
     val maxRelanceCount: Int = RappelPreferences.DEFAULT_MAX_RELANCE_COUNT,
     val defaultAutoRelanceEnabled: Boolean = true,
@@ -134,7 +136,8 @@ private data class SystemSnapshot(
     val userName: String = "",
     val selectedBackground: AppBackground = AppBackground.FOREST,
     val blurIntensity: BlurIntensity = BlurIntensity.MEDIUM,
-    val selectedNotificationSound: NotificationSound = NotificationSound.CHIME_CLAIRE,
+    val selectedNotificationSound: NotificationSound = NotificationSound.DEFAULT,
+    val selectedGentleSound: GentleNotificationSound = GentleNotificationSound.DEFAULT,
     val autoRelanceIntervalMinutes: Int = RappelPreferences.DEFAULT_RELANCE_INTERVAL_MINUTES,
     val maxRelanceCount: Int = RappelPreferences.DEFAULT_MAX_RELANCE_COUNT,
     val defaultAutoRelanceEnabled: Boolean = true,
@@ -176,6 +179,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             selectedBackground = AppBackground.fromId(prefs.selectedBackgroundId),
             blurIntensity = BlurIntensity.fromId(prefs.blurLevelId),
             selectedNotificationSound = NotificationSound.fromId(prefs.selectedNotificationSoundId),
+            selectedGentleSound = GentleNotificationSound.fromId(prefs.selectedGentleNotificationSoundId),
             autoRelanceIntervalMinutes = prefs.autoRelanceIntervalMinutes,
             maxRelanceCount = prefs.maxRelanceCount,
             defaultAutoRelanceEnabled = prefs.defaultAutoRelanceEnabled,
@@ -205,11 +209,12 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
         val scheduler = ReminderScheduler(application)
         repository = TaskRepository(db.taskDao(), scheduler, prefs, application)
 
-        // Préparation des canaux système, permissions système et planification du worker 2h hors thread principal
+        // Préparation des canaux système, permissions système et analytics hors thread principal
         viewModelScope.launch(Dispatchers.IO) {
             NotificationHelper.ensureChannelExists(application)
             AppUpdateScheduler.ensureScheduled(application)
             refreshPermissionSnapshot()
+            RappelAnalytics.initAsync(application)
         }
 
         // Vérification silencieuse des mises à jour après le démarrage et toutes les 2 heures
@@ -340,13 +345,12 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             rescheduleTargetTask = overlay.rescheduleTarget,
             isSettingsOpen = overlay.settingsOpen,
             settingsTarget = overlay.settingsTarget,
-            showWhatsNewThemesBanner = overlay.tutorialStep == null &&
-                sys.lastSeenAppVersionCode < BuildConfig.VERSION_CODE,
             isShareSheetOpen = overlay.shareOpen,
             tutorialStep = overlay.tutorialStep,
             selectedBackground = sys.selectedBackground,
             blurIntensity = sys.blurIntensity,
             selectedNotificationSound = sys.selectedNotificationSound,
+            selectedGentleSound = sys.selectedGentleSound,
             autoRelanceIntervalMinutes = sys.autoRelanceIntervalMinutes,
             maxRelanceCount = sys.maxRelanceCount,
             defaultAutoRelanceEnabled = sys.defaultAutoRelanceEnabled,
@@ -376,6 +380,7 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
             selectedBackground = systemSnapshotFlow.value.selectedBackground,
             blurIntensity = systemSnapshotFlow.value.blurIntensity,
             selectedNotificationSound = systemSnapshotFlow.value.selectedNotificationSound,
+            selectedGentleSound = systemSnapshotFlow.value.selectedGentleSound,
             hasConfiguredUpdateSource = systemSnapshotFlow.value.hasConfiguredUpdateSource,
             hasBuiltInUpdateSource = BuildConfig.DEFAULT_UPDATE_SOURCE.isNotBlank(),
             customUpdateSource = systemSnapshotFlow.value.customUpdateSource,
@@ -609,6 +614,12 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             repository.saveTask(entity)
+            if (editor.editingTaskId == null) {
+                RappelAnalytics.logTaskCreated(
+                    isRecurring = editor.taskType == TaskType.RECURRING,
+                    slotCount = normalizedTimes.size
+                )
+            }
             editorFlow.value = null
             val multiLabel = if (normalizedTimes.size > 1) " (${normalizedTimes.size} heures)" else ""
             snackbarFlow.value = when {
@@ -655,6 +666,9 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleTaskCompletion(task: TaskEntity) {
         viewModelScope.launch {
             val feedback = repository.toggleTaskCompletion(task)
+            if (!task.isCompleted) {
+                RappelAnalytics.logTaskCompleted()
+            }
             snackbarFlow.value = feedback ?: "Bien joué — « ${task.title} » marqué comme fait."
         }
     }
@@ -894,8 +908,20 @@ class RappelViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setNotificationSound(sound: NotificationSound) {
         prefs.selectedNotificationSoundId = sound.id
-        NotificationHelper.ensureChannelExists(getApplication(), sound)
+        NotificationHelper.ensureChannelExists(
+            context = getApplication(),
+            sound = sound
+        )
         systemSnapshotFlow.value = systemSnapshotFlow.value.copy(selectedNotificationSound = sound)
+    }
+
+    fun setGentleNotificationSound(sound: GentleNotificationSound) {
+        prefs.selectedGentleNotificationSoundId = sound.id
+        NotificationHelper.ensureChannelExists(
+            context = getApplication(),
+            gentleSound = sound
+        )
+        systemSnapshotFlow.value = systemSnapshotFlow.value.copy(selectedGentleSound = sound)
     }
 
     fun nextTutorialStep() {

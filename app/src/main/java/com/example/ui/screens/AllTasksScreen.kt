@@ -162,10 +162,10 @@ fun AllTasksScreen(
             contentPadding = PaddingValues(
                 start = horizontalPad,
                 end = horizontalPad,
-                top = 18.dp,
-                bottom = 124.dp
+                top = 14.dp,
+                bottom = 120.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "all_header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -382,7 +382,7 @@ fun AllTasksScreen(
                                                 localQuery = ""
                                                 onSearchQueryChange("")
                                             },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Close,
@@ -570,6 +570,7 @@ private fun CategoryCountPill(
     val colors = rappelColors
     Surface(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .height(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),

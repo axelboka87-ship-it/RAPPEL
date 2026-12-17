@@ -61,6 +61,13 @@ class RappelPreferences(context: Context) {
             prefs.edit().putString(KEY_NOTIFICATION_SOUND, value).apply()
         }
 
+    var selectedGentleNotificationSoundId: String
+        get() = prefs.getString(KEY_GENTLE_NOTIFICATION_SOUND, DEFAULT_GENTLE_NOTIFICATION_SOUND)
+            ?: DEFAULT_GENTLE_NOTIFICATION_SOUND
+        set(value) {
+            prefs.edit().putString(KEY_GENTLE_NOTIFICATION_SOUND, value).apply()
+        }
+
     var hasCompletedTutorial: Boolean
         get() = prefs.getBoolean(KEY_TUTORIAL_COMPLETED, false)
         set(value) {
@@ -221,6 +228,7 @@ class RappelPreferences(context: Context) {
         private const val KEY_BACKGROUND_ID = "selected_background_id"
         private const val KEY_BLUR_LEVEL = "blur_level"
         private const val KEY_NOTIFICATION_SOUND = "notification_sound"
+        private const val KEY_GENTLE_NOTIFICATION_SOUND = "gentle_notification_sound"
         private const val KEY_TUTORIAL_COMPLETED = "tutorial_completed"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_UPDATE_SOURCE_URL = "update_source_url"
@@ -260,6 +268,7 @@ class RappelPreferences(context: Context) {
         const val DEFAULT_MORNING_HOUR = 9
         const val DEFAULT_BACKGROUND_ID = "FOREST"
         const val DEFAULT_BLUR_LEVEL = "MEDIUM"
-        const val DEFAULT_NOTIFICATION_SOUND = "CHIME_CLAIRE"
+        const val DEFAULT_NOTIFICATION_SOUND = "APPEL_MODERNE"
+        const val DEFAULT_GENTLE_NOTIFICATION_SOUND = "ECLAT_051"
     }
 }

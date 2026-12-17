@@ -3,7 +3,9 @@ package com.example
 import com.example.data.model.TaskAlarmSlot
 import com.example.data.model.TaskEntity
 import com.example.data.model.TaskType
+import com.example.notifications.GentleNotificationSound
 import com.example.notifications.GentleNotificationPlanner
+import com.example.notifications.NotificationSound
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateInstaller
 import com.example.update.AppUpdateStatus
@@ -424,5 +426,33 @@ class RappelLogicTest {
                 currentVersionName = "1.1.0"
             )
         )
+    }
+
+    @Test
+    fun notificationAndAlarmSoundCatalogs_areStrictlyDisjointWithDistinctDefaults() {
+        val gentleIds = GentleNotificationSound.entries.map { it.id }.toSet()
+        val alarmIds = NotificationSound.entries.map { it.id }.toSet()
+        assertEquals(6, gentleIds.size)
+        assertEquals(9, alarmIds.size)
+        assertTrue(gentleIds.intersect(alarmIds).isEmpty())
+
+        val gentleRawIds = GentleNotificationSound.entries.map { it.rawResId }.toSet()
+        val alarmRawIds = NotificationSound.entries.map { it.rawResId }.toSet()
+        assertTrue(gentleRawIds.intersect(alarmRawIds).isEmpty())
+
+        val gentleChannels = GentleNotificationSound.entries.map { it.channelId }.toSet()
+        val alarmChannels = NotificationSound.entries.map { it.channelId }.toSet()
+        assertTrue(gentleChannels.intersect(alarmChannels).isEmpty())
+        assertTrue(gentleChannels.all { it.startsWith("rappel_gentle_") })
+        assertTrue(alarmChannels.all { it.startsWith("rappel_mp3_") })
+
+        assertEquals(GentleNotificationSound.ECLAT_051, GentleNotificationSound.DEFAULT)
+        assertEquals(NotificationSound.APPEL_MODERNE, NotificationSound.DEFAULT)
+        assertFalse(GentleNotificationSound.DEFAULT.rawResId == NotificationSound.DEFAULT.rawResId)
+
+        // Ancienne valeur CHIME_CLAIRE sur le canal alarme migre vers APPEL_MODERNE,
+        // tandis que le catalogue de notifications courtes la conserve bien.
+        assertEquals(NotificationSound.APPEL_MODERNE, NotificationSound.fromId("CHIME_CLAIRE"))
+        assertEquals(GentleNotificationSound.CHIME_CLAIRE, GentleNotificationSound.fromId("CHIME_CLAIRE"))
     }
 }
