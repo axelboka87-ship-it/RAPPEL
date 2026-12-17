@@ -161,6 +161,7 @@ fun SettingsSheet(
     val colors = rappelColors
     val previewPlayer = remember { SoundPreviewPlayer() }
     var playingSoundId by remember { mutableStateOf<String?>(null) }
+    var showWhatsAppContactDialog by remember { mutableStateOf(false) }
     var section by remember(initialTarget) {
         mutableStateOf(
             when (initialTarget) {
@@ -323,7 +324,7 @@ fun SettingsSheet(
                     SettingsSection.SHARE_CONTACT -> {
                         SettingsShareAndContactContent(
                             onShareApp = onShareApp,
-                            onContactWhatsApp = onContactWhatsApp,
+                            onContactWhatsApp = { showWhatsAppContactDialog = true },
                             onReplayTutorial = onReplayTutorial
                         )
                     }
@@ -342,6 +343,16 @@ fun SettingsSheet(
                 }
             }
         }
+    }
+
+    if (showWhatsAppContactDialog) {
+        WhatsAppContactDialog(
+            onDismiss = { showWhatsAppContactDialog = false },
+            onConfirmOpenWhatsApp = {
+                showWhatsAppContactDialog = false
+                onContactWhatsApp()
+            }
+        )
     }
 }
 
@@ -945,7 +956,7 @@ private fun SettingsShareAndContactContent(
         SettingsCategoryRow(
             icon = Icons.Outlined.Forum,
             title = "Contacter sur WhatsApp",
-            subtitle = "Écrire directement pour une question ou un retour.",
+            subtitle = "Écrire avec votre badge utilisateur Rappel.",
             onClick = onContactWhatsApp,
             modifier = Modifier.testTag("settings_whatsapp_contact")
         )

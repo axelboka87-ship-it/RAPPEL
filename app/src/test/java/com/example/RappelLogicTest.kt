@@ -6,6 +6,8 @@ import com.example.data.model.TaskType
 import com.example.notifications.GentleNotificationSound
 import com.example.notifications.GentleNotificationPlanner
 import com.example.notifications.NotificationSound
+import com.example.ui.sheets.buildWhatsAppBadgeTag
+import com.example.ui.sheets.buildWhatsAppSupportMessage
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateInstaller
 import com.example.update.AppUpdateStatus
@@ -454,5 +456,18 @@ class RappelLogicTest {
         // tandis que le catalogue de notifications courtes la conserve bien.
         assertEquals(NotificationSound.APPEL_MODERNE, NotificationSound.fromId("CHIME_CLAIRE"))
         assertEquals(GentleNotificationSound.CHIME_CLAIRE, GentleNotificationSound.fromId("CHIME_CLAIRE"))
+    }
+
+    @Test
+    fun buildWhatsAppSupportMessage_includesRappelUserBadgeAndOptionalMessage() {
+        assertEquals("📱 [Utilisateur Rappel · v1.1.0]", buildWhatsAppBadgeTag("1.1.0"))
+        assertEquals(
+            "📱 [Utilisateur Rappel · v1.1.0]\nBonjour, ",
+            buildWhatsAppSupportMessage("1.1.0", "   ")
+        )
+        assertEquals(
+            "📱 [Utilisateur Rappel · v1.1.0]\nSuper app !",
+            buildWhatsAppSupportMessage("1.1.0", "  Super app ! ")
+        )
     }
 }
